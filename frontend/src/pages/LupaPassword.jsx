@@ -60,8 +60,6 @@ export default function LupaPassword() {
 
   return (
     <div className="relative min-h-screen flex items-center justify-center p-4 overflow-hidden">
-      <div className="sk-speedlines" aria-hidden="true" />
-      <div className="sk-watermark" aria-hidden="true">鍵</div>
 
       <div className="relative z-10 w-full max-w-md sk-card p-7 sm:p-8 space-y-5">
         {/* Kembali ke login (W-07) */}
@@ -74,13 +72,12 @@ export default function LupaPassword() {
           /* Tampilan pesan generik setelah permintaan terkirim */
           <div className="text-center space-y-4 py-4">
             <div
-              className="w-16 h-16 mx-auto grid place-items-center rounded-full bg-[#2fbf87] text-white border-[3px] border-ink"
-              style={{ boxShadow: '5px 5px 0 var(--color-soft)' }}
+              className="w-16 h-16 mx-auto grid place-items-center rounded-full bg-ok/10 text-ok border border-line"
             >
               <CheckCircle2 size={34} strokeWidth={2.4} />
             </div>
             <div>
-              <h2 className="text-2xl font-extrabold">Tautan Terkirim</h2>
+              <h2 className="text-2xl font-semibold">Tautan Terkirim</h2>
               <p className="text-sm text-dim mt-2 font-medium leading-relaxed">
                 Jika email terdaftar, tautan reset sudah dikirim. Cek kotak masuk
                 Anda (jangan lupa folder spam).
@@ -105,8 +102,8 @@ export default function LupaPassword() {
         ) : (
           <>
             <div>
-              <span className="sk-kicker mb-2">パスワード再設定</span>
-              <h2 className="text-2xl font-extrabold">Lupa Password</h2>
+              <span className="sk-kicker mb-2">Langkah 1 dari 2</span>
+              <h2 className="text-2xl font-semibold">Lupa Password</h2>
               <p className="text-sm text-dim mt-2 font-medium leading-relaxed">
                 Masukkan email akun Anda. Jika terdaftar, kami kirim tautan untuk
                 mengatur ulang password.

@@ -5,6 +5,9 @@ Tamu mengunggah selfie, sistem membandingkannya dengan foto yang diunggah
 fotografer, lalu tamu melihat hasilnya di galeri pribadi lewat token — tanpa
 perlu akun.
 
+Tampilan minimalis dan bersih — palet netral abu-abu, garis 1px, tipografi
+Inter, satu warna aksen, plus mode terang/gelap.
+
 ## Fitur
 
 **Pemilik Acara** (`/pemilik`)
@@ -56,7 +59,7 @@ Supabase dipakai langsung dari frontend untuk membaca/menulis data
 ```
 wedding-photo-app/
 ├── frontend/          # React app (src/pages: 8 halaman)
-│   ├── public/sakuga-vfx/   # 7 komponen UI bertema anime
+│   ├── public/sakuga-vfx/   # komponen kontrol custom element (sudah di-style minimalis)
 │   └── src/lib/supabase.js  # klien Supabase bersama
 ├── backend/           # Express: upload foto & registrasi tamu
 │   ├── server.js

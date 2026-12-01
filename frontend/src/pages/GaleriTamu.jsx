@@ -89,8 +89,8 @@ export default function GaleriTamu() {
     return (
       <div className="min-h-screen flex items-center justify-center p-4">
         <div className="sk-card max-w-md w-full p-8 text-center space-y-3">
-          <span className="sk-kicker justify-center">リンク失効</span>
-          <h2 className="text-xl font-extrabold">Tautan Tidak Valid</h2>
+          <span className="sk-kicker justify-center">Galeri Pribadi</span>
+          <h2 className="text-xl font-semibold">Tautan Tidak Valid</h2>
           <p className="text-sm font-bold text-dim">
             Tautan pribadi Anda salah atau telah kedaluwarsa.
           </p>
@@ -105,10 +105,10 @@ export default function GaleriTamu() {
         {/* Header Galeri Tamu (W-05) */}
         <div className="sk-card p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <span className="sk-kicker mb-2">写真ギャラリー · Galeri Anda</span>
-            <h1 className="text-2xl font-extrabold">Foto Anda</h1>
+            <span className="sk-kicker mb-2">Galeri Anda</span>
+            <h1 className="text-2xl font-semibold">Foto Anda</h1>
             <p className="text-sm font-medium text-dim mt-1">
-              Halo <span className="text-acc font-extrabold">{guest.name}</span>, berikut foto
+              Halo <span className="text-acc font-semibold">{guest.name}</span>, berikut foto
               acara yang memuat wajah Anda.
             </p>
           </div>
@@ -129,22 +129,17 @@ export default function GaleriTamu() {
               <div className="flex-1 h-[3px] bg-soft/60 rounded-full" />
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-5">
-              {photos.map((photo, i) => (
-                <div
-                  key={photo.id}
-                  className="sk-photo aspect-square"
-                  style={{ '--sk-rot': `${i % 2 === 0 ? -0.8 : 0.8}deg` }}
-                >
+              {photos.map((photo) => (
+                <div key={photo.id} className="sk-photo aspect-square">
                   <img src={photo.url} alt="Foto Saya" className="w-full h-full object-cover" />
-                  <div className="absolute inset-0 bg-ink/45 opacity-0 hover:opacity-100 transition flex items-center justify-center">
+                  <div className="absolute inset-0 bg-black/55 opacity-0 hover:opacity-100 transition flex items-center justify-center">
                     <a
                       href={photo.url}
                       download
                       target="_blank"
                       rel="noreferrer"
                       aria-label="Unduh foto"
-                      className="w-11 h-11 grid place-items-center bg-card text-ink rounded-full border-[3px] border-ink"
-                      style={{ boxShadow: '4px 4px 0 var(--color-acc)' }}
+                      className="w-11 h-11 grid place-items-center bg-card text-ink rounded-full border border-line"
                     >
                       <Download size={18} />
                     </a>
@@ -157,12 +152,11 @@ export default function GaleriTamu() {
           /* Tampilan Jika Belum Ada Kecocokan Foto (W-05) */
           <div className="sk-card p-10 text-center space-y-4">
             <div
-              className="w-16 h-16 mx-auto grid place-items-center rounded-2xl bg-soft/40 text-pri border-[3px] border-ink"
-              style={{ boxShadow: '5px 5px 0 var(--color-soft)' }}
+              className="w-16 h-16 mx-auto grid place-items-center rounded-2xl bg-soft text-pri border border-line"
             >
               <ImageIcon size={30} />
             </div>
-            <h3 className="font-extrabold text-lg">Foto Anda belum ditemukan</h3>
+            <h3 className="font-semibold text-lg">Foto Anda belum ditemukan</h3>
             <div className="sk-alert sk-alert-warn max-w-md mx-auto text-left">
               <Info size={16} className="shrink-0 mt-0.5" />
               <span>

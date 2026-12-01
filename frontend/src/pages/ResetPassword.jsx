@@ -79,18 +79,15 @@ export default function ResetPassword() {
   if (!siap) {
     return (
       <div className="relative min-h-screen flex items-center justify-center p-4 overflow-hidden">
-        <div className="sk-speedlines" aria-hidden="true" />
-        <div className="sk-watermark" aria-hidden="true">鍵</div>
 
         <div className="relative z-10 w-full max-w-md sk-card p-7 sm:p-8 text-center space-y-4">
           <div
-            className="w-16 h-16 mx-auto grid place-items-center rounded-2xl bg-soft/40 text-pri border-[3px] border-ink"
-            style={{ boxShadow: '6px 6px 0 var(--color-soft)' }}
+            className="w-16 h-16 mx-auto grid place-items-center rounded-2xl bg-soft text-pri border border-line"
           >
             <KeyRound size={30} strokeWidth={2.4} />
           </div>
           <div>
-            <h2 className="text-2xl font-extrabold">Password Baru</h2>
+            <h2 className="text-2xl font-semibold">Password Baru</h2>
             <p className="text-sm text-dim mt-2 font-medium leading-relaxed">
               Buka halaman ini dari tautan di email Anda.
             </p>
@@ -120,13 +117,11 @@ export default function ResetPassword() {
 
   return (
     <div className="relative min-h-screen flex items-center justify-center p-4 overflow-hidden">
-      <div className="sk-speedlines" aria-hidden="true" />
-      <div className="sk-watermark" aria-hidden="true">鍵</div>
 
       <div className="relative z-10 w-full max-w-md sk-card p-7 sm:p-8 space-y-5">
         <div>
-          <span className="sk-kicker mb-2">パスワード新規</span>
-          <h2 className="text-2xl font-extrabold">Atur Password Baru</h2>
+          <span className="sk-kicker mb-2">Langkah 2 dari 2</span>
+          <h2 className="text-2xl font-semibold">Atur Password Baru</h2>
           <p className="text-sm text-dim mt-2 font-medium">
             Masukkan password baru Anda dua kali, lalu simpan.
           </p>
@@ -135,13 +130,12 @@ export default function ResetPassword() {
         {berhasil ? (
           <div className="text-center space-y-4 py-4">
             <div
-              className="w-16 h-16 mx-auto grid place-items-center rounded-full bg-[#2fbf87] text-white border-[3px] border-ink"
-              style={{ boxShadow: '5px 5px 0 var(--color-soft)' }}
+              className="w-16 h-16 mx-auto grid place-items-center rounded-full bg-ok/10 text-ok border border-line"
             >
               <CheckCircle2 size={34} strokeWidth={2.4} />
             </div>
             <div>
-              <h3 className="text-xl font-extrabold">Password Berhasil Diganti</h3>
+              <h3 className="text-xl font-semibold">Password Berhasil Diganti</h3>
               <p className="text-sm text-dim mt-2 font-medium">
                 Silakan masuk dengan password baru Anda.
               </p>

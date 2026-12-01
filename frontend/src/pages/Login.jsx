@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { Moon, Sun, Lock, Mail, User } from 'lucide-react';
-import { useSakugaEvent, useSakugaToast, readSakugaValue } from '../lib/sakuga';
+import { useSakugaToast, readSakugaValue } from '../lib/sakuga';
 import { supabase } from '../lib/supabase';
 
 export default function Login() {
@@ -13,19 +13,12 @@ export default function Login() {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  // Ref elemen sakuga: nilai dibaca saat submit, event didengar langsung
+  // Ref elemen sakuga: nilai dibaca saat submit
   const nameRef = useRef(null);
   const emailRef = useRef(null);
   const passwordRef = useRef(null);
-  const roleRef = useRef(null);
   const submitRef = useRef(null);
   const { ref: toastRef, show } = useSakugaToast();
-
-  // Peran dipilih lewat <sakuga-tabs>
-  useSakugaEvent(roleRef, 'change', (e) => {
-    const value = e.detail?.value ?? roleRef.current?.value;
-    if (value) setRole(value);
-  });
 
   // State & Logika untuk Dark Mode
   const [isDarkMode, setIsDarkMode] = useState(
@@ -112,11 +105,7 @@ export default function Login() {
   };
 
   return (
-    <div className="relative min-h-screen flex items-center justify-center p-4 overflow-hidden">
-      {/* Latar anime: garis kecepatan + kana besar */}
-      <div className="sk-speedlines" aria-hidden="true" />
-      <div className="sk-watermark" aria-hidden="true">写真</div>
-
+    <div className="relative min-h-screen flex items-center justify-center p-4">
       {/* Tombol Toggle Tema (Kanan Atas) */}
       <button
         onClick={() => setIsDarkMode(!isDarkMode)}
@@ -131,17 +120,14 @@ export default function Login() {
       <div className="relative z-10 w-full max-w-md sk-card p-7 sm:p-8">
         {/* Header Logo & Judul */}
         <div className="text-center mb-7">
-          <span className="sk-kicker justify-center mb-4">Sakuga Photo</span>
-          <div
-            className="w-16 h-16 mx-auto mb-4 grid place-items-center rounded-2xl bg-pri text-white border-[3px] border-ink"
-            style={{ boxShadow: '6px 6px 0 var(--color-acc)' }}
-          >
-            <User size={30} strokeWidth={2.4} />
+          <span className="sk-kicker justify-center mb-4">Wedding Photo</span>
+          <div className="w-12 h-12 mx-auto mb-4 grid place-items-center rounded-xl bg-pri text-pri-ink">
+            <User size={22} strokeWidth={2} />
           </div>
-          <h2 className="text-[26px] font-extrabold tracking-tight">
+          <h2 className="text-2xl font-semibold tracking-tight">
             {isRegister ? 'Buat Akun Baru' : 'Selamat Datang'}
           </h2>
-          <p className="text-sm text-dim mt-1.5 font-medium">
+          <p className="text-sm text-dim mt-1.5 font-normal">
             Aplikasi Pencocokan Foto Pernikahan
           </p>
         </div>
@@ -155,17 +141,29 @@ export default function Login() {
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          {/* Pilihan Peran dengan <sakuga-tabs> */}
+          {/* Pilihan Peran — segmented control */}
           <div>
             <div className="sk-field-label">Masuk sebagai</div>
-            <sakuga-tabs
-              ref={roleRef}
-              label="Pilih peran"
-              selected={role === 'pemilik_acara' ? 0 : 1}
-            >
-              <option value="pemilik_acara">Pemilik Acara</option>
-              <option value="fotografer">Fotografer</option>
-            </sakuga-tabs>
+            <div className="grid grid-cols-2 gap-1 p-1 rounded-[10px] bg-soft border border-line">
+              {[
+                { value: 'pemilik_acara', label: 'Pemilik Acara' },
+                { value: 'fotografer', label: 'Fotografer' },
+              ].map((r) => (
+                <button
+                  key={r.value}
+                  type="button"
+                  onClick={() => setRole(r.value)}
+                  aria-pressed={role === r.value}
+                  className={`py-2 rounded-lg text-sm transition ${
+                    role === r.value
+                      ? 'bg-card text-ink font-medium shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                      : 'text-dim hover:text-ink'
+                  }`}
+                >
+                  {r.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           {/* Input Nama Lengkap (Khusus Mode Registrasi) */}

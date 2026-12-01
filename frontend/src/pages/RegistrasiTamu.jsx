@@ -95,26 +95,23 @@ export default function RegistrasiTamu() {
   if (successData) {
     return (
       <div className="relative min-h-screen flex items-center justify-center p-4 overflow-hidden">
-        <div className="sk-speedlines" aria-hidden="true" />
-        <div className="sk-watermark" aria-hidden="true">成功</div>
 
         <div className="relative z-10 bg-card max-w-md w-full p-7 sm:p-8 sk-card text-center space-y-5">
-          <span className="sk-kicker justify-center">登録完了</span>
+          <span className="sk-kicker justify-center">Wajah Terdaftar</span>
           <div
-            className="w-16 h-16 mx-auto grid place-items-center rounded-full bg-[#2fbf87] text-white border-[3px] border-ink"
-            style={{ boxShadow: '5px 5px 0 var(--color-soft)' }}
+            className="w-16 h-16 mx-auto grid place-items-center rounded-full bg-ok/10 text-ok border border-line"
           >
             <CheckCircle2 size={34} strokeWidth={2.4} />
           </div>
           <div>
-            <h2 className="text-2xl font-extrabold">Pendaftaran Berhasil!</h2>
+            <h2 className="text-2xl font-semibold">Pendaftaran Berhasil!</h2>
             <p className="text-sm text-dim mt-2 font-medium leading-relaxed">
               Data wajah Anda telah terdaftar. Anda dapat membuka galeri foto pribadi kapan saja.
             </p>
           </div>
 
           <div className="sk-card-soft p-4 text-left space-y-2">
-            <div className="text-[11px] font-extrabold tracking-[0.14em] uppercase text-dim">
+            <div className="text-[11px] font-semibold tracking-[0.14em] uppercase text-dim">
               Tautan Pribadi Anda
             </div>
             <div className="sk-code text-xs break-all">
@@ -138,17 +135,15 @@ export default function RegistrasiTamu() {
 
   return (
     <div className="relative min-h-screen flex items-center justify-center p-4 overflow-hidden">
-      <div className="sk-speedlines" aria-hidden="true" />
-      <div className="sk-watermark" aria-hidden="true">顔</div>
 
       {/* Container Registrasi Wajah (W-04) */}
       <div className="relative z-10 bg-card max-w-md w-full p-6 sm:p-8 sk-card space-y-5">
         <div className="text-center">
-          <span className="sk-kicker justify-center mb-3">顔登録 Face ID</span>
-          <h2 className="text-2xl font-extrabold">Daftarkan Wajah Anda</h2>
+          <span className="sk-kicker justify-center mb-3">Registrasi Tamu</span>
+          <h2 className="text-2xl font-semibold">Daftarkan Wajah Anda</h2>
           <p className="text-sm text-dim mt-1.5 font-medium">
             Acara:{' '}
-            <span className="text-acc font-extrabold">{eventInfo.name}</span>{' '}
+            <span className="text-acc font-semibold">{eventInfo.name}</span>{' '}
             <span className="sk-code text-xs">{guestCode}</span>
           </p>
         </div>
@@ -181,9 +176,8 @@ export default function RegistrasiTamu() {
             <div
               className="relative aspect-[3/4] w-44 mx-auto rounded-[50%] overflow-hidden flex items-center justify-center"
               style={{
-                border: '4px dashed var(--color-pri)',
-                background: 'color-mix(in srgb, var(--color-soft) 18%, transparent)',
-                boxShadow: '6px 6px 0 var(--color-soft)',
+                border: '1px dashed color-mix(in srgb, var(--color-ink) 38%, transparent)',
+                background: 'var(--color-soft)',
               }}
             >
               {preview ? (

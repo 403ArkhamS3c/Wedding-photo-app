@@ -12,10 +12,10 @@ class SakugaCheckbox extends fx.Base {
   static formAssociated = true;
   static observedAttributes = ['checked', 'disabled'];
   static css = `
-    label { display: flex; align-items: center; gap: 12px; cursor: pointer; user-select: none; -webkit-user-select: none; }
+    label { display: flex; align-items: center; gap: 10px; cursor: pointer; user-select: none; -webkit-user-select: none; }
     input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
-    .box { display: grid; place-items: center; flex: none; width: 38px; height: 38px; border: var(--sk-bw) solid var(--sk-ink); border-radius: 9px; background: var(--sk-card); box-shadow: var(--sk-sh); will-change: transform; }
-    svg { width: 26px; height: 26px; fill: none; stroke: var(--sk-tick); stroke-width: 4.6; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 30; stroke-dashoffset: 30; transition: stroke-dashoffset .24s cubic-bezier(.2, .9, .3, 1) .08s; }
+    .box { display: grid; place-items: center; flex: none; width: 22px; height: 22px; border: var(--sk-bw) solid var(--sk-ink); border-radius: 6px; background: var(--sk-card); box-shadow: var(--sk-sh); will-change: transform; }
+    svg { width: 15px; height: 15px; fill: none; stroke: var(--sk-tick); stroke-width: 4.6; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 30; stroke-dashoffset: 30; transition: stroke-dashoffset .24s cubic-bezier(.2, .9, .3, 1) .08s; }
     input:checked + .box svg { stroke-dashoffset: 0; }
     input:focus-visible + .box { outline: 2.5px solid var(--sk-acc); outline-offset: 3px; }
     :host([disabled]) label { opacity: .5; cursor: not-allowed; }`;

@@ -24,15 +24,10 @@ export default function FotograferDashboard() {
   const [uploadStatus, setUploadStatus] = useState('');
 
   const refCodeRef = useRef(null);
-  const progressRef = useRef(null);
   const { ref: toastRef, show } = useSakugaToast();
 
-  // Progres AI match digerakkan <sakuga-progress>
+  // Progres AI match (persentase)
   const progressPercentage = stats.photos > 0 ? Math.round((stats.processed / stats.photos) * 100) : 0;
-  useEffect(() => {
-    const el = progressRef.current;
-    if (el && typeof el.set === 'function') el.set(progressPercentage / 100);
-  }, [progressPercentage]);
 
   // Fetch daftar acara yang diikuti fotografer
   const fetchPhotographerEvents = async () => {
@@ -197,8 +192,8 @@ export default function FotograferDashboard() {
       {/* Header */}
       <div className="max-w-6xl mx-auto flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
         <div>
-          <span className="sk-kicker mb-2">撮影 · Photographer</span>
-          <h1 className="text-2xl md:text-3xl font-extrabold">Dashboard Fotografer</h1>
+          <span className="sk-kicker mb-2">Fotografer</span>
+          <h1 className="text-2xl md:text-3xl font-semibold">Dashboard Fotografer</h1>
           <p className="text-dim text-sm font-medium mt-1">
             Unggah foto acara dan pantau progres pencocokan wajah
           </p>
@@ -237,7 +232,7 @@ export default function FotograferDashboard() {
                   onClick={() => setSelectedEvent(evt)}
                   className={`sk-item ${selectedEvent?.id === evt.id ? 'sk-item-active' : ''}`}
                 >
-                  <div className="font-extrabold truncate">{evt.name}</div>
+                  <div className="font-semibold truncate">{evt.name}</div>
                   <div className="text-xs text-dim font-semibold mt-1">
                     {evt.event_date || 'Tanpa tanggal'}
                   </div>
@@ -253,8 +248,8 @@ export default function FotograferDashboard() {
             {/* Header Acara Terpilih */}
             <div className="sk-card p-6 flex justify-between items-center gap-4">
               <div>
-                <span className="sk-kicker mb-1.5">対象イベント</span>
-                <h2 className="text-xl font-extrabold">{selectedEvent.name}</h2>
+                <span className="sk-kicker mb-1.5">Acara Terpilih</span>
+                <h2 className="text-xl font-semibold">{selectedEvent.name}</h2>
                 <p className="text-sm text-dim font-semibold">{selectedEvent.event_date}</p>
               </div>
               <button
@@ -274,7 +269,7 @@ export default function FotograferDashboard() {
                   <Users size={22} />
                 </div>
                 <div>
-                  <div className="text-2xl font-extrabold">{stats.guests}</div>
+                  <div className="text-2xl font-semibold">{stats.guests}</div>
                   <div className="text-xs font-bold text-dim">Tamu Mendaftar Wajah</div>
                 </div>
               </div>
@@ -284,30 +279,38 @@ export default function FotograferDashboard() {
                   <ImageIcon size={22} />
                 </div>
                 <div>
-                  <div className="text-2xl font-extrabold">{stats.photos}</div>
+                  <div className="text-2xl font-semibold">{stats.photos}</div>
                   <div className="text-xs font-bold text-dim">Foto Diunggah</div>
                 </div>
               </div>
 
               <div className="sk-stat flex-col items-stretch justify-center gap-1">
-                <div className="flex justify-between text-xs font-extrabold mb-1">
+                <div className="flex justify-between text-xs font-semibold mb-1">
                   <span className="inline-flex items-center gap-1.5">
                     <Sparkles size={13} className="text-acc" />
                     Progres AI Match
                   </span>
                   <span className="text-acc">{progressPercentage}%</span>
                 </div>
-                <sakuga-progress
-                  ref={progressRef}
-                  label="Progres pencocokan wajah"
-                  done-label="Selesai ✓"
-                />
+                <div
+                  className="h-2 rounded-full bg-soft overflow-hidden"
+                  role="progressbar"
+                  aria-label="Progres pencocokan wajah"
+                  aria-valuenow={progressPercentage}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                >
+                  <div
+                    className="h-full rounded-full bg-pri transition-[width] duration-500"
+                    style={{ width: `${progressPercentage}%` }}
+                  />
+                </div>
               </div>
             </div>
 
             {/* Area Dropzone Upload Foto Batch (W-03) */}
             <div className="sk-card p-6 space-y-4">
-              <h3 className="font-extrabold flex items-center gap-2">
+              <h3 className="font-semibold flex items-center gap-2">
                 <Upload size={18} className="text-pri" />
                 Unggah Foto Acara
               </h3>
@@ -329,7 +332,7 @@ export default function FotograferDashboard() {
                     className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
                   />
                   <Upload size={38} className="mx-auto text-pri mb-3" />
-                  <p className="text-sm font-extrabold">
+                  <p className="text-sm font-semibold">
                     {files.length > 0 ? `${files.length} file dipilih` : 'Klik atau seret file foto ke sini'}
                   </p>
                   <p className="text-xs font-bold text-dim mt-1.5">
@@ -359,11 +362,11 @@ export default function FotograferDashboard() {
 
       {/* Modal Gabung Acara */}
       {showJoinModal && (
-        <div className="fixed inset-0 bg-ink/50 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+        <div className="fixed inset-0 bg-black/55 backdrop-blur-sm flex items-center justify-center p-4 z-50">
           <div className="sk-card w-full max-w-md p-6 space-y-4">
             <div>
-              <span className="sk-kicker mb-1.5">参加コード</span>
-              <h3 className="text-lg font-extrabold">Gabung Acara Pernikahan</h3>
+              <span className="sk-kicker mb-1.5">Kode Gabung</span>
+              <h3 className="text-lg font-semibold">Gabung Acara Pernikahan</h3>
               <p className="text-xs font-bold text-dim mt-1">
                 Masukkan kode referral yang diberikan oleh pemilik acara.
               </p>
