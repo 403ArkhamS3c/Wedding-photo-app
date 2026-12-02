@@ -65,6 +65,8 @@ wedding-photo-app/
 │   ├── server.js
 │   └── buat-akun-dummy.sh    # script buat akun uji
 ├── face-service/      # FastAPI: /encode, /detect-multiple, /health
+├── database/
+│   └── schema.sql     # ekspor skema Supabase (tabel, RLS, fungsi, bucket)
 ├── note.txt           # catatan lokal (TIDAK di-push): server, akun dummy
 └── README.md
 ```
@@ -141,7 +143,12 @@ Buka **http://localhost:5173**
 
 ## Tabel Database
 
-`profiles` · `events` · `guests` · `photos` · `photo_matches` · `event_photographers`
+`profiles` · `events` · `guests` · `guest_faces` · `photos` · `photo_matches` · `event_photographers`
+
+Skema lengkap (DDL, index, fungsi `match_face`, policy RLS, bucket Storage)
+ada di [`database/schema.sql`](database/schema.sql). Ekspor 2 Desember 2026 —
+disusun dari dokumentasi skripsi dan diverifikasi langsung terhadap project
+Supabase yang berjalan.
 
 ## Data Uji & Akun Dummy
 
