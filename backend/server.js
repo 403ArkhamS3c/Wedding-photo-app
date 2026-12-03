@@ -223,6 +223,49 @@ app.post('/api/photos/upload', upload.array('photos', 50), async (req, res) => {
 });
 
 // ==========================================
+// ENDPOINT: PASTIKAN PROFIL USER ADA (FALLBACK REGISTRASI)
+// ==========================================
+// Registrasi awalnya INSERT ke tabel profiles langsung dari klien. Jika email
+// konfirmasi aktif, signUp tidak mengembalikan sesi -> INSERT berjalan sebagai
+// role anon yang sering tidak punya hak INSERT -> "Permission denied for table
+// profiles". Endpoint ini memakai service_role (melewati RLS & GRANT) dan hanya
+// boleh dipanggil oleh user yang JWT-nya valid.
+app.post('/api/profiles/ensure', async (req, res) => {
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.replace(/^Bearer\s+/i, '');
+    if (!token) return res.status(401).json({ error: 'Token wajib dikirim' });
+
+    // Validasi JWT user ke Supabase Auth (bukan sekadar decode)
+    const { data: userData, error: userError } = await supabase.auth.getUser(token);
+    if (userError || !userData?.user) {
+        return res.status(401).json({ error: 'Sesi tidak valid, silakan masuk lagi.' });
+    }
+    const uid = userData.user.id;
+
+    const allowedRoles = ['admin', 'fotografer', 'pemilik_acara'];
+    const role = allowedRoles.includes(req.body?.role) ? req.body.role : 'pemilik_acara';
+    const fullName = typeof req.body?.full_name === 'string' && req.body.full_name.trim()
+        ? req.body.full_name.trim()
+        : null;
+
+    // Jangan menimpa profil yang sudah ada (registrasi ganda / race)
+    const { data: existing } = await supabase
+        .from('profiles')
+        .select('id, role, full_name')
+        .eq('id', uid)
+        .maybeSingle();
+    if (existing) return res.json({ message: 'Profil sudah ada', data: existing });
+
+    const { data, error } = await supabase
+        .from('profiles')
+        .insert([{ id: uid, role, full_name: fullName }])
+        .select('id, role, full_name')
+        .single();
+    if (error) return res.status(500).json({ error: error.message });
+    res.json({ message: 'Profil dibuat', data });
+});
+
+// ==========================================
 // JALANKAN SERVER
 // ==========================================
 app.listen(PORT, () => {

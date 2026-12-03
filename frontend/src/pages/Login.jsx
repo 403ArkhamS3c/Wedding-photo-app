@@ -36,6 +36,45 @@ export default function Login() {
     }
   }, [isDarkMode]);
 
+  /**
+   * Membuat baris profil untuk user yang SUDAH login (punya JWT).
+   *
+   * Dulu INSERT dilakukan langsung saat signUp. Jika konfirmasi email aktif,
+   * signUp tidak mengembalikan sesi -> INSERT jalan sebagai role anon yang
+   * sering tidak punya hak INSERT -> error "Permission denied for table
+   * profiles". Sekarang:
+   *   1. INSERT langsung dari klien (cara paling ringan), atau
+   *   2. fallback ke backend POST /api/profiles/ensure (service_role),
+   *      yang melewati RLS maupun GRANT apa pun di project Supabase.
+   */
+  const ensureProfile = async (user, session, meta) => {
+    const roleValue = ['pemilik_acara', 'fotografer', 'admin'].includes(meta?.role)
+      ? meta.role
+      : 'pemilik_acara';
+    const fullNameValue = meta?.full_name || null;
+
+    const { error } = await supabase.from('profiles').insert([
+      { id: user.id, role: roleValue, full_name: fullNameValue },
+    ]);
+    if (!error) return;
+    if (error.code === '23505') return; // sudah ada (registrasi ganda) -> biarkan
+
+    if (!session) throw error;
+
+    const resp = await fetch(`${import.meta.env.VITE_API_URL}/profiles/ensure`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${session.access_token}`,
+      },
+      body: JSON.stringify({ role: roleValue, full_name: fullNameValue }),
+    });
+    if (!resp.ok) {
+      const body = await resp.json().catch(() => ({}));
+      throw new Error(body.error || error.message);
+    }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
 
@@ -61,27 +100,50 @@ export default function Login() {
 
     try {
       if (isRegister) {
-        const { data: authData, error: authError } = await supabase.auth.signUp({ email, password });
+        // Simpan peran & nama di metadata user supaya tersedia saat login
+        // pertama nanti (saat profil benar-benar dibuat).
+        const { data: authData, error: authError } = await supabase.auth.signUp({
+          email,
+          password,
+          options: { data: { role, full_name: fullName } },
+        });
         if (authError) throw authError;
 
-        if (authData.user) {
-          const { error: profileError } = await supabase.from('profiles').insert([
-            { id: authData.user.id, role: role, full_name: fullName },
-          ]);
-          if (profileError) throw profileError;
-
+        if (authData.session) {
+          // Konfirmasi email nonaktif -> langsung ada sesi, buat profil sekarang.
+          await ensureProfile(authData.user, authData.session, { role, full_name: fullName });
           show('Registrasi berhasil! Silakan login.');
+          setIsRegister(false);
+        } else {
+          // Konfirmasi email aktif -> TANPA sesi, jangan INSERT sebagai anon
+          // (dulu inilah sumber "Permission denied for table profiles").
+          // Profil dibuat otomatis pada login pertama.
+          show('Email konfirmasi sudah dikirim. Cek inbox/Spam, lalu masuk.');
           setIsRegister(false);
         }
       } else {
         const { data: authData, error: authError } = await supabase.auth.signInWithPassword({ email, password });
         if (authError) throw authError;
 
-        const { data: profile, error: profileError } = await supabase
+        let { data: profile, error: profileError } = await supabase
           .from('profiles')
           .select('role, full_name')
           .eq('id', authData.user.id)
-          .single();
+          .maybeSingle();
+
+        if (!profile) {
+          // Profil belum ada (mis. registrasi sebelum email dikonfirmasi,
+          // atau INSERT saat registrasi dulu gagal) -> buat sekarang.
+          const meta = authData.user.user_metadata || {};
+          await ensureProfile(authData.user, authData.session, meta);
+          const retry = await supabase
+            .from('profiles')
+            .select('role, full_name')
+            .eq('id', authData.user.id)
+            .maybeSingle();
+          profile = retry.data;
+          profileError = retry.error;
+        }
 
         if (profileError || !profile) throw new Error('Data profil tidak ditemukan.');
 
@@ -97,6 +159,8 @@ export default function Login() {
         'Invalid login credentials': 'Email atau kata sandi salah.',
         'User already registered': 'Email ini sudah terdaftar. Silakan masuk.',
         'Password should be at least 6 characters': 'Kata sandi minimal 6 karakter.',
+        'Permission denied for table profiles':
+          'Gagal menyimpan profil. Pastikan backend Node (port 5000) sedang berjalan, lalu coba lagi.',
       };
       setErrorMsg(map[raw] || raw);
     } finally {

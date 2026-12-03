@@ -241,8 +241,22 @@ create policy "photo_matches_select_all"
 -- (pembacaan embedding hanya lewat fungsi match_face yang dijalankan backend)
 
 -- -----------------------------------------------------------------------------
--- 5. Hak akses peran (default Supabase, disesuaikan kebutuhan aplikasi)
+-- 5. Hak akses peran (default Supabase; hasil probe 2 Des 2026)
 -- -----------------------------------------------------------------------------
+-- [terukur] Supabase memberi anon & authenticated HAK penuh (select/insert/
+--   update/delete) pada tabel-tabel di schema public; pembatasan sebenarnya
+--   terjadi di RLS, bukan di GRANT. contoh: INSERT ke profiles sebagai anon
+--   ditolak dengan pesan RLS ("new row violates row-level security policy"),
+--   bukan "permission denied".
+-- [terukur] Pesan "Permission denied for table profiles" berarti GRANT insert
+--   ke peran pemanggil MEMANG TIDAK ADA (biasanya project Supabase baru yang
+--   dibuat di luar jalur default, atau klien INSERT tanpa sesi/ JWT aneh).
+--   Aplikasi tidak lagi bergantung pada hal itu:
+--     * Login.jsx tidak lagi INSERT saat signUp tanpa sesi; peran & nama
+--       disimpan di user_metadata, lalu baris profil dibuat pada login pertama.
+--     * Jika INSERT dari klien ditolak, frontend jatuh ke
+--       POST /api/profiles/ensure pada backend Node (service_role),
+--       yang melewati RLS maupun GRANT.
 grant usage on schema public to anon, authenticated, service_role;
 grant select on public.profiles, public.events, public.event_photographers,
      public.guests, public.photos, public.photo_matches
