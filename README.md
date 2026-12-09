@@ -49,8 +49,10 @@ Supabase dipakai langsung dari frontend untuk membaca/menulis data
 
 **Versi produksi:** frontend dan backend sama-sama di-hosting di Vercel
 (<https://wedding-photo-app-kohl.vercel.app> →
-<https://wedding-photo-backend.vercel.app/api>), sedangkan face-service masih
-berjalan lokal. Lihat bagian [Deploy (Vercel)](#deploy-vercel).
+<https://wedding-photo-backend.vercel.app/api>), sedangkan face-service
+di-hosting terpisah di **Render**. Lihat bagian
+[Deploy (Vercel)](#deploy-vercel) dan
+[Hosting Face-service di Render](#hosting-face-service-di-render).
 
 ## Tech Stack
 
@@ -146,7 +148,7 @@ Environment variable yang di-set di dashboard Vercel
 | frontend | `VITE_API_URL` | `https://wedding-photo-backend.vercel.app/api` |
 | backend | `SUPABASE_URL` | url project Supabase |
 | backend | `SUPABASE_SERVICE_ROLE_KEY` | service role key — **rahasia** |
-| backend | `FACE_SERVICE_URL` | `http://localhost:8000` |
+| backend | `FACE_SERVICE_URL` | `http://localhost:8000` (lokal) → `https://…onrender.com` setelah di-hosting di Render |
 | backend | `MATCH_THRESHOLD` | `0.6` |
 
 Deploy ulang setelah ada perubahan:
@@ -159,10 +161,11 @@ cd backend  && npx vercel --prod    # backend
 **Yang berfungsi penuh lewat backend Vercel** (tanpa server lokal): login,
 buat & hapus acara, QR kode, dashboard, registrasi tamu, unggah foto.
 
-**Yang masih butuh face-service:** pencocokan wajah AI. Karena
+**Yang masih butuh face-service:** pencocokan wajah AI. Selama
 `FACE_SERVICE_URL` menunjuk `localhost:8000`, unggah foto akan tersimpan tetapi
-statusnya tetap “belum diproses”, dan registrasi tamu akan gagal di tahap
-encode wajah — sampai face-service di-hosting terpisah (Render/Railway/Fly).
+statusnya tetap “belum diproses”, dan registrasi tamu gagal di tahap encode
+wajah. Setelah face-service di-hosting di Render, semuanya hidup — langkahnya
+ada di bagian [Hosting Face-service di Render](#hosting-face-service-di-render).
 
 **Batasan Vercel yang perlu diketahui:**
 
@@ -171,6 +174,80 @@ encode wajah — sampai face-service di-hosting terpisah (Render/Railway/Fly).
 - Pemrosesan latar belakang setelah respons dibungkus `waitUntil`
   (`@vercel/functions`) supaya tidak dipotong, tetapi tetap dibatasi durasi
   fungsi maksimal **300 detik** (plan Hobby) per permintaan.
+
+## Hosting Face-service di Render
+
+Face-service **tidak bisa** ikut di Vercel (butuh proses Python berat dan bobot
+model ±250 MB), jadi ia di-hosting terpisah di **Render** — repo GitHub yang
+sama, folder `face-service`.
+
+Berkas yang sudah disiapkan di repo:
+
+| Berkas | Fungsi |
+|---|---|
+| `render.yaml` | Blueprint Render — otomatis terbaca saat repo disambungkan |
+| `face-service/Dockerfile` | image Python 3.14 + dependensi + bobot model |
+| `face-service/requirements.txt` | versi paket identik dengan venv lokal yang teruji |
+| `face-service/warmup.py` | mengunduh bobot ArcFace + RetinaFace saat **build** (bukan saat request pertama) |
+
+### Langkah 1 — Buat layanan di Render
+
+1. Buka <https://dashboard.render.com> → **Sign in with GitHub**
+   (pakai akun GitHub yang punya akses ke repo ini).
+2. Klik **New** → **Blueprint**.
+3. **Connect a repository** → pilih `403ArkhamS3c/Wedding-photo-app` → **Connect**.
+4. Render membaca `render.yaml` dan menampilkan service
+   **`wedding-photo-face-service`** (Docker · region Singapore · plan Free ·
+   health check `/health`) → klik **Apply Blueprint**.
+5. Tunggu build selesai, kira-kira **3–8 menit** (unduh paket Python + bobot
+   wajah 250 MB). Pantau lewat tab **Logs**.
+
+> **Cara manual (tanpa Blueprint):** **New** → **Web Service** → sambungkan
+> repo → isi: *Name* `wedding-photo-face-service`, *Root Directory*
+> `face-service`, *Runtime* **Docker**, *Instance Type* **Free** →
+> **Create Web Service**.
+
+### Langkah 2 — Pastikan layanan hidup
+
+Buka `https://wedding-photo-face-service-<kode>.onrender.com/health`
+→ harus muncul:
+
+```json
+{"status":"ok"}
+```
+
+### Langkah 3 — Sambungkan ke backend Vercel
+
+1. Salin URL layanan (**tanpa** `/health`).
+2. Vercel → proyek **wedding-photo-backend** → **Settings** → **Environment Variables**.
+3. Ubah `FACE_SERVICE_URL` dari `http://localhost:8000` menjadi
+   `https://wedding-photo-face-service-<kode>.onrender.com` → **Save**.
+4. Deploy ulang backend supaya env baru terpakai:
+
+```bash
+cd backend && npx vercel --prod
+```
+
+### Langkah 4 — Uji
+
+- Buka situs → login pemilik → buat acara → buka link registrasi tamu →
+  kirim selfie → balasan `{"message":"Registrasi berhasil", ...}`.
+- Login fotografer → unggah foto → status foto berubah menjadi **selesai
+  diproses** dan muncul kecocokannya di galeri.
+
+### Catatan & masalah umum
+
+| Gejala | Penyebab / solusi |
+|---|---|
+| `/health` timeout atau layanan “failed” | Buka tab **Logs** di Render; build gagal biasanya karena unduhan bobot model terputus |
+| Request pertama lambat (±30–60 detik) | Instance **Free sleep** setelah ±15 menit tanpa trafik → hidup lagi otomatis, lalu cepat |
+| Layanan mati (OOM / kehabisan memori) | Plan Free hanya **512 MB** — naikkan instance type, atau turunkan beban model |
+| Registrasi tamu masih “layanan tidak tersedia” | `FACE_SERVICE_URL` belum diganti, atau backend belum di-deploy ulang |
+| Perubahan kode face-service belum terpakai | Push ke `main` → Render deploy otomatis (`autoDeployTrigger: commit`) |
+| Mau uji face-service tanpa situs | `curl -F "foto=@foto.jpg" https://<url>/detect-multiple` |
+
+**Biaya:** plan **Free** (0.1 CPU / 512 MB) cukup untuk demo dan tidak
+membutuhkan kartu kredit.
 
 ## Aktivasi Login Google (opsional)
 

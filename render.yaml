@@ -1,0 +1,13 @@
+# Render Blueprint — Face-service (pengenalan wajah)
+# Frontend & backend di Vercel; face-service di-hosting terpisah di Render
+# karena butuh proses Python berat yang tidak muat di fungsi serverless.
+# Langkah pemakaiannya ada di README → "Hosting Face-service di Render".
+services:
+  - type: web
+    name: wedding-photo-face-service
+    runtime: docker
+    rootDir: face-service # monorepo: build dari folder face-service
+    plan: free # 0.1 CPU / 512 MB
+    region: singapore # paling dekat dengan Indonesia
+    healthCheckPath: /health # dipakai Render untuk cek kesehatan layanan
+    autoDeployTrigger: commit # deploy ulang otomatis saat ada push ke main
