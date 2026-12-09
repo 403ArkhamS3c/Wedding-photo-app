@@ -3,6 +3,8 @@ import { createClient } from '@supabase/supabase-js';
 import { Upload, Plus, Users, Image as ImageIcon, CheckCircle, LogOut, RefreshCw, Sparkles } from 'lucide-react';
 import { useSakugaToast, readSakugaValue } from '../lib/sakuga';
 import ConfirmDialog from '../components/ConfirmDialog';
+import { compressImages } from '../utils/compressImage';
+import { API_URL } from '../lib/api';
 
 const supabase = createClient(
   import.meta.env.VITE_SUPABASE_URL,
@@ -132,22 +134,22 @@ export default function FotograferDashboard() {
     if (files.length === 0 || !selectedEvent) return;
 
     setUploading(true);
-    setUploadStatus('Mengunggah dan mengirim foto ke pemrosesan AI...');
-    show('Mengunggah foto ke AI Match...');
-
-    const userStr = localStorage.getItem('user');
-    const user = userStr ? JSON.parse(userStr) : null;
-
-    const formData = new FormData();
-    formData.append('event_id', selectedEvent.id);
-    formData.append('uploader_id', user.id);
-
-    Array.from(files).forEach((file) => {
-      formData.append('photos', file);
-    });
+    setUploadStatus('Mengompresi foto...');
+    show('Mengompresi foto sebelum dikirim...');
 
     try {
-      const response = await fetch(`${import.meta.env.VITE_API_URL}/photos/upload`, {
+      // Kompresi dulu — backend di Vercel menolak body > 4,5 MB
+      const compressed = await compressImages(Array.from(files));
+
+      const formData = new FormData();
+      formData.append('event_id', selectedEvent.id);
+      compressed.forEach((file) => {
+        formData.append('photos', file);
+      });
+
+      setUploadStatus('Mengunggah dan mengirim foto ke pemrosesan AI...');
+
+      const response = await fetch(`${API_URL}/photos/upload`, {
         method: 'POST',
         body: formData
       });
@@ -159,6 +161,8 @@ export default function FotograferDashboard() {
         setFiles([]);
         setTimeout(() => setUploadStatus(''), 4000);
         fetchEventStats(selectedEvent.id);
+      } else if (response.status === 413) {
+        show('Foto terlalu besar. Kirim lebih sedikit foto sekaligus (maks ±4 MB total).');
       } else {
         show(result.error || 'Gagal mengunggah foto');
       }

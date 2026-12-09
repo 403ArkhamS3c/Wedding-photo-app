@@ -15,6 +15,20 @@ const PORT = process.env.PORT || 5000;
 app.use(cors());
 app.use(express.json());
 
+// Wajib JWT pengguna yang valid. Dipakai endpoint yang dulu hanya bisa
+// diakses via localhost — setelah backend di-deploy publik ke Vercel,
+// siapa pun boleh menghantamnya, jadi autentikasi tidak lagi opsional.
+async function requireAuth(req, res, next) {
+    const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+    if (!token) return res.status(401).json({ error: 'Silakan masuk terlebih dahulu.' });
+    const { data, error } = await supabase.auth.getUser(token);
+    if (error || !data?.user) {
+        return res.status(401).json({ error: 'Sesi tidak valid, silakan masuk lagi.' });
+    }
+    req.user = data.user;
+    next();
+}
+
 // Konfigurasi multer untuk menyimpan file sementara di memori (RAM)
 const upload = multer({ storage: multer.memoryStorage() });
 
@@ -35,8 +49,11 @@ app.get('/api/health', (req, res) => {
 // ENDPOINT: MEMBUAT ACARA (PEMILIK ACARA)
 // ==========================================
 // Membuat acara dan sistem menghasilkan kode unik secara otomatis[cite: 6, 43]
-app.post('/api/events', async (req, res) => {
-    const { owner_id, name, event_date } = req.body;
+app.post('/api/events', requireAuth, async (req, res) => {
+    // Pemilik diambil dari JWT — bukan dari body (mencegah membuat acara
+    // atas nama orang lain)
+    const owner_id = req.user.id;
+    const { name, event_date } = req.body;
 
     // Sistem membuat otomatis kode tamu dan kode referral fotografer yang unik[cite: 6]
     const guest_code = Math.random().toString(36).substring(2, 8).toUpperCase();
@@ -185,8 +202,10 @@ app.post('/api/guests/register', upload.single('selfie'), async (req, res) => {
 // ENDPOINT: FOTOGRAFER MENGUNGGAH FOTO ACARA
 // ==========================================
 // Menggunakan upload.array untuk menerima banyak foto sekaligus (maksimal 50 per batch)
-app.post('/api/photos/upload', upload.array('photos', 50), async (req, res) => {
-    const { event_id, uploader_id } = req.body;
+// requireAuth dipasang SEBELUM multer supaya unggahan tanpa JWT langsung ditolak
+app.post('/api/photos/upload', requireAuth, upload.array('photos', 50), async (req, res) => {
+    const { event_id } = req.body;
+    const uploader_id = req.user.id; // dari JWT, bukan dari body
     const files = req.files;
 
     if (!files || files.length === 0) {

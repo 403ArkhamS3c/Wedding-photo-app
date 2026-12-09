@@ -4,6 +4,7 @@ import { Copy, Check, QrCode, Image as ImageIcon, Users, RefreshCw, LogOut, Down
 import { QRCodeCanvas } from 'qrcode.react';
 import { useSakugaToast, readSakugaValue } from '../lib/sakuga';
 import ConfirmDialog from '../components/ConfirmDialog';
+import { API_URL } from '../lib/api';
 
 const supabase = createClient(
   import.meta.env.VITE_SUPABASE_URL,
@@ -106,7 +107,7 @@ export default function PemilikDashboard() {
     }
 
     try {
-      const response = await fetch(`${import.meta.env.VITE_API_URL}/events`, {
+      const response = await fetch(`${API_URL}/events`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -159,7 +160,7 @@ export default function PemilikDashboard() {
     try {
       const { data: { session } } = await supabase.auth.getSession();
       const response = await fetch(
-        `${import.meta.env.VITE_API_URL}/events/${selectedEvent.id}`,
+        `${API_URL}/events/${selectedEvent.id}`,
         {
           method: 'DELETE',
           headers: { Authorization: `Bearer ${session?.access_token || ''}` },

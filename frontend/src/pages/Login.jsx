@@ -3,6 +3,7 @@ import { useNavigate, Link } from 'react-router-dom';
 import { Moon, Sun, Lock, Mail, User } from 'lucide-react';
 import { useSakugaToast, readSakugaValue } from '../lib/sakuga';
 import { supabase } from '../lib/supabase';
+import { API_URL } from '../lib/api';
 
 export default function Login() {
   const navigate = useNavigate();
@@ -61,7 +62,7 @@ export default function Login() {
 
     if (!session) throw error;
 
-    const resp = await fetch(`${import.meta.env.VITE_API_URL}/profiles/ensure`, {
+    const resp = await fetch(`${API_URL}/profiles/ensure`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

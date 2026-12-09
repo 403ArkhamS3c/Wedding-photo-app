@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Camera, Upload, CheckCircle2, ShieldCheck, X } from 'lucide-react';
 import { useSakugaEvent, useSakugaToast, readSakugaValue } from '../lib/sakuga';
+import { API_URL } from '../lib/api';
 
 export default function RegistrasiTamu() {
   const { guestCode } = useParams();
@@ -142,7 +143,7 @@ export default function RegistrasiTamu() {
     formData.append('selfie', file);
 
     try {
-      const response = await fetch(`${import.meta.env.VITE_API_URL}/guests/register`, {
+      const response = await fetch(`${API_URL}/guests/register`, {
         method: 'POST',
         body: formData
       });

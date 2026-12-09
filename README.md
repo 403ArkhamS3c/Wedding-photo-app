@@ -47,6 +47,11 @@ Browser (React + Vite :5173)
 Supabase dipakai langsung dari frontend untuk membaca/menulis data
 (dengan RLS), sedangkan upload file & pemrosesan wajah lewat backend.
 
+**Versi produksi:** frontend dan backend sama-sama di-hosting di Vercel
+(<https://wedding-photo-app-kohl.vercel.app> →
+<https://wedding-photo-backend.vercel.app/api>), sedangkan face-service masih
+berjalan lokal. Lihat bagian [Deploy (Vercel)](#deploy-vercel).
+
 ## Tech Stack
 
 | Komponen | Teknologi |
@@ -98,12 +103,12 @@ FACE_SERVICE_URL=http://localhost:8000
 MATCH_THRESHOLD=0.6
 ```
 
-> **Soal deploy:** versi online di Vercel dibangun dengan
-> `VITE_API_URL=http://localhost:5000/api`, sehingga fitur yang lewat backend
-> (buat/hapus acara, kirim selfie, unggah foto) hanya berfungsi bila **backend
-> dijalankan di komputer yang sama dengan peramban** yang membuka situsnya.
-> Untuk situs yang berfungsi penuh untuk semua pengguna, backend perlu ikut
-> di-hosting (mis. Vercel functions) dan face-service di hosting Python.
+> **Soal deploy:** versi online memakai
+> `VITE_API_URL=https://wedding-photo-backend.vercel.app/api` (backend ikut
+> di-hosting), jadi fitur lewat backend berfungsi untuk semua pengguna.
+> Untuk pengembangan lokal, ganti nilai itu menjadi `http://localhost:5000/api`
+> dan jalankan backend di komputer sendiri — detailnya di bagian
+> [Deploy (Vercel)](#deploy-vercel).
 
 ### 2. Jalankan tiga server di tiga terminal
 
@@ -121,6 +126,50 @@ cd frontend && npm install && npm run dev
 ```
 
 Buka **http://localhost:5173**
+
+## Deploy (Vercel)
+
+Ada **dua proyek Vercel** dari repo ini — frontend dan backend:
+
+| Proyek | Folder | URL produksi |
+|---|---|---|
+| `wedding-photo-app` | `frontend/` | <https://wedding-photo-app-kohl.vercel.app> |
+| `wedding-photo-backend` | `backend/` | <https://wedding-photo-backend.vercel.app> |
+
+Environment variable yang di-set di dashboard Vercel
+(*Settings → Environment Variables*):
+
+| Proyek | Nama | Nilai |
+|---|---|---|
+| frontend | `VITE_SUPABASE_URL` | url project Supabase |
+| frontend | `VITE_SUPABASE_ANON_KEY` | anon key project Supabase |
+| frontend | `VITE_API_URL` | `https://wedding-photo-backend.vercel.app/api` |
+| backend | `SUPABASE_URL` | url project Supabase |
+| backend | `SUPABASE_SERVICE_ROLE_KEY` | service role key — **rahasia** |
+| backend | `FACE_SERVICE_URL` | `http://localhost:8000` |
+| backend | `MATCH_THRESHOLD` | `0.6` |
+
+Deploy ulang setelah ada perubahan:
+
+```bash
+cd frontend && npx vercel --prod    # frontend
+cd backend  && npx vercel --prod    # backend
+```
+
+**Yang berfungsi penuh lewat backend Vercel** (tanpa server lokal): login,
+buat & hapus acara, QR kode, dashboard, registrasi tamu, unggah foto.
+
+**Yang masih butuh face-service:** pencocokan wajah AI. Karena
+`FACE_SERVICE_URL` menunjuk `localhost:8000`, unggah foto akan tersimpan tetapi
+statusnya tetap “belum diproses”, dan registrasi tamu akan gagal di tahap
+encode wajah — sampai face-service di-hosting terpisah (Render/Railway/Fly).
+
+**Batasan Vercel yang perlu diketahui:**
+
+- Ukuran body request maksimal **4,5 MB** → foto dikompresi dulu di browser
+  (`frontend/src/utils/compressImage.js`, maks. 1920 px, JPEG 82%).
+- Setelah respons dikirim, fungsi bisa **dibekukan** → pemrosesan foto
+  lanjutan (loop match) berisiko terputus. Foto tetap tersimpan.
 
 ## Aktivasi Login Google (opsional)
 
@@ -162,15 +211,19 @@ Catatan:
 
 ## Endpoint
 
-**Backend Node.js (`:5000`)**
+**Backend Node.js (`:5000`, produksi: `https://wedding-photo-backend.vercel.app`)**
+
+Endpoint yang ditandai **JWT wajib** menerima `Authorization: Bearer <access_token>`
+ Supabase; tanpa token → `401`.
+
 | Method | Path | Fungsi |
 |---|---|---|
 | GET | `/api/health` | cek status |
-| POST | `/api/events` | buat acara |
-| DELETE | `/api/events/:id` | hapus acara (JWT pemilik wajib; data turunan ikut terhapus) |
-| POST | `/api/profiles/ensure` | buat baris profil saat login pertama (fallback registrasi) |
-| POST | `/api/guests/register` | registrasi tamu (multipart, field `selfie`) |
-| POST | `/api/photos/upload` | unggah foto (multipart, maks. 50 file) |
+| POST | `/api/events` | buat acara — **JWT wajib** (pemilik diambil dari token) |
+| DELETE | `/api/events/:id` | hapus acara — **JWT wajib** + wajib pemilik; data turunan ikut terhapus |
+| POST | `/api/profiles/ensure` | buat baris profil saat login pertama — **JWT wajib** |
+| POST | `/api/guests/register` | registrasi tamu (multipart, field `selfie`) — publik, divalidasi `guest_code` |
+| POST | `/api/photos/upload` | unggah foto (multipart, maks. 50 file) — **JWT wajib** |
 
 **Face service (`:8000`)**
 | Method | Path | Fungsi |
