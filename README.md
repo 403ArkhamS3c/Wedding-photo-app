@@ -31,6 +31,10 @@ Inter, satu warna aksen, plus mode terang/gelap.
 - **QR undangan tamu** — menampilkan & mengunduh PNG QR ke halaman registrasi
 - **Lupa password lengkap** sesuai Dokumen v1.1: `/lupa-password` (W-07, FR-32–35, 40) dan `/reset-password` (W-08, FR-36–39)
 
+> **Catatan fitur AI:** pencocokan wajah hanya berjalan bila aplikasi dijalankan
+> **lokal** (face-service belum di-deploy) — lihat
+> [Fitur AI (Pencocokan Wajah) — Harus Berjalan Lokal](#fitur-ai-pencocokan-wajah--harus-berjalan-lokal).
+
 ## Arsitektur
 
 ```
@@ -41,7 +45,8 @@ Browser (React + Vite :5173)
    └─ upload foto/selfie ──► Backend Node.js (Express :5000)
                                   │
                                   └─► face-service (FastAPI :8000)
-                                        DeepFace / FaceNet — encode & match
+                                        DeepFace (ArcFace + RetinaFace)
+                                        encode & deteksi wajah
 ```
 
 Supabase dipakai langsung dari frontend untuk membaca/menulis data
@@ -50,7 +55,9 @@ Supabase dipakai langsung dari frontend untuk membaca/menulis data
 **Versi produksi:** frontend dan backend sama-sama di-hosting di Vercel
 (<https://wedding-photo-app-kohl.vercel.app> →
 <https://wedding-photo-backend.vercel.app/api>), sedangkan face-service masih
-berjalan lokal. Lihat bagian [Deploy (Vercel)](#deploy-vercel).
+berjalan lokal — jadi **fitur AI hanya hidup saat dijalankan lokal**. Lihat
+bagian [Deploy (Vercel)](#deploy-vercel) dan
+[Fitur AI (Pencocokan Wajah) — Harus Berjalan Lokal](#fitur-ai-pencocokan-wajah--harus-berjalan-lokal).
 
 ## Tech Stack
 
@@ -81,7 +88,7 @@ wedding-photo-app/
 
 ## Cara Menjalankan
 
-**Prasyarat:** Node.js 18+, Python 3.10+, akun Supabase.
+**Prasyarat:** Node.js 18+, Python 3.11+ (venv saat ini memakai 3.14), akun Supabase.
 
 ### 1. Konfigurasi environment
 
@@ -115,7 +122,7 @@ MATCH_THRESHOLD=0.6
 ```bash
 # Terminal 1 — face-service (:8000)
 cd face-service
-source venv/bin/activate        # atau: python -m venv venv && pip install fastapi uvicorn deepface opencv-python
+source venv/bin/activate        # atau: python -m venv venv && pip install fastapi "uvicorn[standard]" deepface opencv-contrib-python-headless python-multipart
 uvicorn app:app --host 0.0.0.0 --port 8000
 
 # Terminal 2 — backend (:5000)
@@ -126,6 +133,70 @@ cd frontend && npm install && npm run dev
 ```
 
 Buka **http://localhost:5173**
+
+## Fitur AI (Pencocokan Wajah) — Harus Berjalan Lokal
+
+Pencocokan wajah diproses oleh **face-service** (Python + FastAPI + DeepFace)
+yang **tidak ikut di-deploy** — hanya frontend & backend yang ada di Vercel.
+Akibatnya fitur AI hanya hidup bila dijalankan **lokal**:
+
+| Dibuka dari | Login, acara, QR, dashboard | Unggah foto | Registrasi tamu (selfie) | Galeri hasil pencocokan |
+|---|---|---|---|---|
+| **Versi online** (Vercel) | ✅ | ⚠️ tersimpan, status “belum diproses” | ❌ “Layanan pengenalan wajah sedang tidak tersedia” | ❌ kosong |
+| **Lokal** (3 server) | ✅ | ✅ diproses AI | ✅ | ✅ |
+
+**Kenapa begitu?** `FACE_SERVICE_URL` diisi `http://localhost:8000`, dan angka
+itu berarti *mesin yang sama dengan tempat backend berjalan*. Di Vercel yang
+dimaksud adalah mesin Vercel — bukan komputer Anda — sehingga face-service
+tidak pernah ditemukan. Karena itu **ketiga server harus berjalan di komputer
+yang sama** dengan peramban yang membuka situsnya.
+
+### Cara menjalankan fitur AI
+
+```bash
+# Terminal 1 — face-service (:8000), wajib untuk AI
+cd face-service && source venv/bin/activate
+uvicorn app:app --host 0.0.0.0 --port 8000
+```
+
+Lalu jalankan backend & frontend seperti pada
+[Cara Menjalankan](#cara-menjalankan) — **ketiganya di komputer yang sama**.
+
+Syarat di file `.env`:
+
+- `frontend/.env` → `VITE_API_URL=http://localhost:5000/api`
+- `backend/.env` → `FACE_SERVICE_URL=http://localhost:8000`
+
+### Cara kerja singkat
+
+1. **Registrasi tamu** — selfie dicek kualitasnya (tidak blur, terang, tepat
+   satu wajah), lalu diubah menjadi vektor wajah (**ArcFace**, 512 dimensi)
+   dan disimpan ke tabel `guest_faces`.
+2. **Unggah foto** — foto dikompresi di browser (maks. 1920 px), disimpan ke
+   bucket `event-photos`, lalu setiap wajah terdeteksi (**RetinaFace**,
+   confidence > 0.8) dicocokkan lewat fungsi PostgreSQL `match_face`
+   (pgvector) dengan ambang **0.6** (`MATCH_THRESHOLD`).
+3. Hasil di atas ambang masuk `photo_matches` → tampil di galeri tamu lewat
+   token, tanpa akun.
+
+### Cek cepat
+
+```bash
+curl http://localhost:8000/health                    # {"status":"ok"}
+curl -F "foto=@foto.jpg" http://localhost:8000/detect-multiple
+curl -F "selfie=@selfie.jpg" http://localhost:8000/encode
+```
+
+Bobot model (ArcFace 137 MB + RetinaFace 118 MB) diunduh sekali ke
+`~/.deepface/weights` saat pertama kali dijalankan.
+
+> **Gejala bila face-service tidak jalan:** unggah foto tetap tersimpan tetapi
+> statusnya “belum diproses”, dan registrasi tamu membalas
+> `503 — Layanan pengenalan wajah sedang tidak tersedia`.
+>
+> Bila suatu saat ingin AI jalan juga di versi online, face-service harus
+> di-hosting terpisah (Render / Railway / Fly) lalu `FACE_SERVICE_URL` di
+> Vercel diganti ke URL tersebut.
 
 ## Deploy (Vercel)
 
@@ -159,10 +230,11 @@ cd backend  && npx vercel --prod    # backend
 **Yang berfungsi penuh lewat backend Vercel** (tanpa server lokal): login,
 buat & hapus acara, QR kode, dashboard, registrasi tamu, unggah foto.
 
-**Yang masih butuh face-service:** pencocokan wajah AI. Karena
-`FACE_SERVICE_URL` menunjuk `localhost:8000`, unggah foto akan tersimpan tetapi
-statusnya tetap “belum diproses”, dan registrasi tamu akan gagal di tahap
-encode wajah — sampai face-service di-hosting terpisah (Render/Railway/Fly).
+**Yang masih butuh face-service:** pencocokan wajah AI. `FACE_SERVICE_URL`
+masih `http://localhost:8000`, jadi di versi online unggah foto hanya
+tersimpan (status “belum diproses”) dan registrasi tamu gagal di tahap encode
+wajah. Fitur AI hanya hidup bila dijalankan **lokal** — detailnya di bagian
+[Fitur AI (Pencocokan Wajah) — Harus Berjalan Lokal](#fitur-ai-pencocokan-wajah--harus-berjalan-lokal).
 
 **Batasan Vercel yang perlu diketahui:**
 
