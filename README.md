@@ -86,7 +86,7 @@ Salin nilai ke file `.env` masing-masing folder (file ini di-ignore git):
 ```
 VITE_SUPABASE_URL=...
 VITE_SUPABASE_ANON_KEY=...
-VITE_API_URL=http://localhost:5000
+VITE_API_URL=http://localhost:5000/api
 ```
 
 `backend/.env`
@@ -97,6 +97,13 @@ SUPABASE_SERVICE_ROLE_KEY=...   # rahasia — jangan pernah di-push
 FACE_SERVICE_URL=http://localhost:8000
 MATCH_THRESHOLD=0.6
 ```
+
+> **Soal deploy:** versi online di Vercel dibangun dengan
+> `VITE_API_URL=http://localhost:5000/api`, sehingga fitur yang lewat backend
+> (buat/hapus acara, kirim selfie, unggah foto) hanya berfungsi bila **backend
+> dijalankan di komputer yang sama dengan peramban** yang membuka situsnya.
+> Untuk situs yang berfungsi penuh untuk semua pengguna, backend perlu ikut
+> di-hosting (mis. Vercel functions) dan face-service di hosting Python.
 
 ### 2. Jalankan tiga server di tiga terminal
 
