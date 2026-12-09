@@ -20,12 +20,15 @@ Inter, satu warna aksen, plus mode terang/gelap.
 - Mengunggah hingga 50 foto sekaligus (diproses ke face-service)
 
 **Tamu** (tanpa akun)
-- Registrasi di `/tamu/:kodeTamu` — isi nama, unggah selfie, setuju pemrosesan wajah (FR-21/22)
+- Registrasi di `/tamu/:kodeTamu` — isi nama, ambil selfie lewat **kamera langsung (live cam)** atau unggah berkas, setuju pemrosesan wajah (FR-21/22)
 - Galeri pribadi di `/gallery?token=...` — hanya foto yang cocok dengan wajahnya
 - Bisa **menghapus data wajahnya** sendiri (FR-22)
 
 **Lainnya**
-- Login / registrasi akun pemilik & fotografer (`/`)
+- Login / registrasi akun pemilik & fotografer (`/`), termasuk **masuk/daftar via Google**
+- Konfirmasi sebelum **keluar** (logout) di kedua dashboard
+- Pemilik dapat **menghapus acara** beserta seluruh datanya (dengan konfirmasi)
+- **QR undangan tamu** — menampilkan & mengunduh PNG QR ke halaman registrasi
 - **Lupa password lengkap** sesuai Dokumen v1.1: `/lupa-password` (W-07, FR-32–35, 40) dan `/reset-password` (W-08, FR-36–39)
 
 ## Arsitektur
@@ -112,6 +115,32 @@ cd frontend && npm install && npm run dev
 
 Buka **http://localhost:5173**
 
+## Aktivasi Login Google (opsional)
+
+Tombol “Lanjutkan dengan Google” sudah ada di halaman login, tetapi provider
+Google harus diaktifkan sekali di dashboard Supabase:
+
+1. **Google Cloud Console** (<https://console.cloud.google.com>)
+   - Buat proyek → *APIs & Services* → *OAuth consent screen* → isi app name & email.
+   - *Credentials* → *Create Credentials* → *OAuth client ID* → **Web application**.
+   - **Authorized JavaScript origins**:
+     `http://localhost:5173` (+ domain produksi, mis. `https://<nama>.vercel.app`)
+   - **Authorized redirect URIs**:
+     `http://localhost:5173/` (+ domain produksi) dan
+     `https://<REF>.supabase.co/auth/v1/callback` (REF = project Supabase, mis. `ookrqptgvhfzrralddsm`)
+   - Catat **Client ID** & **Client Secret**.
+2. **Supabase Dashboard** → project → *Authentication* → *Providers* → **Google**
+   → *Enable* → tempel Client ID & Client Secret → *Save*.
+3. *Authentication* → *URL Configuration*:
+   - **Site URL**: `http://localhost:5173` (ganti ke domain produksi saat deploy)
+   - **Redirect URLs**: tambahkan `http://localhost:5173` dan domain produksi.
+4. Uji: buka `http://localhost:5173` → “Lanjutkan dengan Google”.
+
+Catatan:
+- Peran (pemilik acara / fotografer) yang dipilih di form dipakai saat pertama
+  kali login via Google; baris `profiles` dibuat otomatis.
+- Belum mengaktifkan? Tombol menampilkan pesan jelas, login email tetap jalan.
+
 ## Rute Halaman
 
 | Rute | Halaman | Keterangan |
@@ -131,6 +160,8 @@ Buka **http://localhost:5173**
 |---|---|---|
 | GET | `/api/health` | cek status |
 | POST | `/api/events` | buat acara |
+| DELETE | `/api/events/:id` | hapus acara (JWT pemilik wajib; data turunan ikut terhapus) |
+| POST | `/api/profiles/ensure` | buat baris profil saat login pertama (fallback registrasi) |
 | POST | `/api/guests/register` | registrasi tamu (multipart, field `selfie`) |
 | POST | `/api/photos/upload` | unggah foto (multipart, maks. 50 file) |
 
@@ -173,8 +204,11 @@ Membuat akun dummy baru:
 
 ## Status vs Dokumen (Skripsi v1.0 + v1.1)
 
-Sudah: seluruh halaman, alur 3 peran, lupa password lengkap, RLS, akun uji.
+Sudah: seluruh halaman, alur 3 peran, lupa password lengkap, RLS, akun uji,
+QR code asli (FR-08), konfirmasi logout, hapus acara oleh pemilik, live cam
+selfie, dan login Google (kode siap — provider perlu diaktifkan, lihat
+“Aktivasi Login Google”).
 
 Belum / disimulasikan: halaman Admin (W-06), pencocokan ulang saat tamu baru
-daftar (FR-28), QR code asli (FR-08), endpoint `GET /public/events/:guestCode`,
+daftar (FR-28), endpoint `GET /public/events/:guestCode`,
 guard peran (TC-04), kompresi & validasi file di backend.

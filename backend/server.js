@@ -53,6 +53,52 @@ app.post('/api/events', async (req, res) => {
 });
 
 // ==========================================
+// ENDPOINT: MENGHAPUS ACARA (PEMILIK ACARA)
+// ==========================================
+// Tidak ada policy DELETE di tabel events (RLS), jadi penghapusan lewat
+// backend dengan service_role. Wajib JWT pemilik: baris events harus
+// dimiliki oleh pengguna yang JWT-nya valid.
+app.delete('/api/events/:id', async (req, res) => {
+    const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+    if (!token) return res.status(401).json({ error: 'Token wajib dikirim' });
+
+    const { data: userData, error: userError } = await supabase.auth.getUser(token);
+    if (userError || !userData?.user) {
+        return res.status(401).json({ error: 'Sesi tidak valid, silakan masuk lagi.' });
+    }
+    const uid = userData.user.id;
+
+    const { data: event, error: eventError } = await supabase
+        .from('events')
+        .select('id, owner_id, name')
+        .eq('id', req.params.id)
+        .single();
+    if (eventError || !event) return res.status(404).json({ error: 'Acara tidak ditemukan.' });
+    if (event.owner_id !== uid) {
+        return res.status(403).json({ error: 'Hanya pemilik acara yang bisa menghapus acara ini.' });
+    }
+
+    // Bersihkan file di storage (best effort): prefix folder = id acara
+    for (const bucket of ['event-photos', 'guest-selfies']) {
+        try {
+            const { data: files } = await supabase.storage.from(bucket).list(event.id);
+            if (files && files.length > 0) {
+                await supabase.storage.from(bucket).remove(files.map((f) => `${event.id}/${f.name}`));
+            }
+        } catch (err) {
+            console.error(`Gagal membersihkan bucket ${bucket}:`, err.message);
+        }
+    }
+
+    // Tamu, foto, relasi fotografer, dan hasil match ikut terhapus
+    // (foreign key on delete cascade) — lihat database/schema.sql
+    const { error: deleteError } = await supabase.from('events').delete().eq('id', event.id);
+    if (deleteError) return res.status(500).json({ error: deleteError.message });
+
+    res.json({ message: `Acara "${event.name}" beserta seluruh datanya dihapus.` });
+});
+
+// ==========================================
 // ENDPOINT: REGISTRASI WAJAH TAMU
 // ==========================================
 // Daftar wajah tamu dan mengembalikan tautan pribadi[cite: 43]

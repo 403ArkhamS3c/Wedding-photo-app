@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { createClient } from '@supabase/supabase-js';
 import { Upload, Plus, Users, Image as ImageIcon, CheckCircle, LogOut, RefreshCw, Sparkles } from 'lucide-react';
 import { useSakugaToast, readSakugaValue } from '../lib/sakuga';
+import ConfirmDialog from '../components/ConfirmDialog';
 
 const supabase = createClient(
   import.meta.env.VITE_SUPABASE_URL,
@@ -17,6 +18,9 @@ export default function FotograferDashboard() {
   // Modal Join Acara
   const [showJoinModal, setShowJoinModal] = useState(false);
   const [joinError, setJoinError] = useState('');
+
+  // Konfirmasi keluar (logout)
+  const [showLogout, setShowLogout] = useState(false);
 
   // Upload State
   const [files, setFiles] = useState([]);
@@ -206,7 +210,7 @@ export default function FotograferDashboard() {
             </span>
           </sakuga-button>
           <button
-            onClick={() => { localStorage.clear(); window.location.href = '/'; }}
+            onClick={() => setShowLogout(true)}
             aria-label="Keluar"
             className="sk-btn-ghost sk-btn-danger"
             style={{ width: 44, height: 44, borderRadius: 12, padding: 0, justifyContent: 'center' }}
@@ -403,6 +407,25 @@ export default function FotograferDashboard() {
           </div>
         </div>
       )}
+
+      {/* Konfirmasi Keluar */}
+      <ConfirmDialog
+        open={showLogout}
+        title="Keluar dari akun?"
+        message="Apakah Anda yakin ingin keluar?"
+        confirmLabel="Ya, Keluar"
+        danger
+        onConfirm={async () => {
+          try {
+            await supabase.auth.signOut();
+          } catch {
+            /* sesi mungkin sudah berakhir — tetap bersihkan lokal */
+          }
+          localStorage.clear();
+          window.location.href = '/';
+        }}
+        onCancel={() => setShowLogout(false)}
+      />
 
       <sakuga-toast ref={toastRef} style={{ position: 'fixed', right: 24, bottom: 24 }} />
     </div>

@@ -1,7 +1,9 @@
 import { useState, useEffect, useRef } from 'react';
 import { createClient } from '@supabase/supabase-js';
-import { Copy, Check, QrCode, Image as ImageIcon, Users, RefreshCw, LogOut, Download } from 'lucide-react';
+import { Copy, Check, QrCode, Image as ImageIcon, Users, RefreshCw, LogOut, Download, Trash2 } from 'lucide-react';
+import { QRCodeCanvas } from 'qrcode.react';
 import { useSakugaToast, readSakugaValue } from '../lib/sakuga';
+import ConfirmDialog from '../components/ConfirmDialog';
 
 const supabase = createClient(
   import.meta.env.VITE_SUPABASE_URL,
@@ -16,6 +18,11 @@ export default function PemilikDashboard() {
   const [loading, setLoading] = useState(true);
   const [copiedCode, setCopiedCode] = useState('');
   const [showQR, setShowQR] = useState(false);
+
+  // Konfirmasi: keluar & hapus acara
+  const [showLogout, setShowLogout] = useState(false);
+  const [showDelete, setShowDelete] = useState(false);
+  const qrCanvasRef = useRef(null);
 
   // Form Buat Acara Baru
   const [showForm, setShowForm] = useState(false);
@@ -130,6 +137,55 @@ export default function PemilikDashboard() {
     setTimeout(() => setCopiedCode(''), 2000);
   };
 
+  // Keluar dari akun (dengan konfirmasi)
+  const handleLogout = async () => {
+    try {
+      await supabase.auth.signOut();
+    } catch {
+      /* sesi mungkin sudah berakhir — tetap bersihkan lokal */
+    }
+    localStorage.clear();
+    window.location.href = '/';
+  };
+
+  // Hapus acara milik pemilik (via backend; data turunan ikut terhapus)
+  const handleDeleteEvent = async () => {
+    if (!selectedEvent) return;
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const response = await fetch(
+        `${import.meta.env.VITE_API_URL}/events/${selectedEvent.id}`,
+        {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${session?.access_token || ''}` },
+        }
+      );
+      const result = await response.json();
+      setShowDelete(false);
+
+      if (response.ok) {
+        show(result.message || 'Acara berhasil dihapus.');
+        setSelectedEvent(null);
+        fetchEvents();
+      } else {
+        show(result.error || 'Gagal menghapus acara.');
+      }
+    } catch (err) {
+      setShowDelete(false);
+      show('Gagal menghapus acara: ' + err.message);
+    }
+  };
+
+  // Unduh QR undangan sebagai file PNG
+  const downloadQR = () => {
+    const canvas = qrCanvasRef.current;
+    if (!canvas) return;
+    const link = document.createElement('a');
+    link.href = canvas.toDataURL('image/png');
+    link.download = `qr-undangan-${selectedEvent.guest_code}.png`;
+    link.click();
+  };
+
   // Muat daftar acara saat halaman dibuka, lalu detail acara terpilih
   useEffect(() => {
     fetchEvents();
@@ -168,7 +224,7 @@ export default function PemilikDashboard() {
             + Buat Acara Baru
           </sakuga-button>
           <button
-            onClick={() => { localStorage.clear(); window.location.href = '/'; }}
+            onClick={() => setShowLogout(true)}
             aria-label="Keluar"
             className="sk-btn-ghost sk-btn-danger"
             style={{ width: 44, height: 44, borderRadius: 12, padding: 0, justifyContent: 'center' }}
@@ -214,14 +270,25 @@ export default function PemilikDashboard() {
                   <h2 className="text-xl font-semibold">{selectedEvent.name}</h2>
                   <p className="text-sm text-dim font-semibold">{selectedEvent.event_date}</p>
                 </div>
-                <button
-                  onClick={() => fetchEventDetails(selectedEvent.id)}
-                  aria-label="Segarkan data"
-                  className="sk-btn-ghost"
-                  style={{ width: 40, height: 40, padding: 0, justifyContent: 'center' }}
-                >
-                  <RefreshCw size={17} />
-                </button>
+                <div className="flex gap-1.5">
+                  <button
+                    onClick={() => fetchEventDetails(selectedEvent.id)}
+                    aria-label="Segarkan data"
+                    className="sk-btn-ghost"
+                    style={{ width: 40, height: 40, padding: 0, justifyContent: 'center' }}
+                  >
+                    <RefreshCw size={17} />
+                  </button>
+                  <button
+                    onClick={() => setShowDelete(true)}
+                    aria-label="Hapus acara"
+                    title="Hapus acara"
+                    className="sk-btn-ghost sk-btn-danger"
+                    style={{ width: 40, height: 40, padding: 0, justifyContent: 'center' }}
+                  >
+                    <Trash2 size={17} />
+                  </button>
+                </div>
               </div>
 
               {/* Grid Kode Tamu & Kode Fotografer (W-02) */}
@@ -248,15 +315,6 @@ export default function PemilikDashboard() {
                       </button>
                     </div>
                   </div>
-                  {showQR && (
-                    <div className="sk-alert sk-alert-warn mt-3 text-xs">
-                      <span aria-hidden="true">ℹ</span>
-                      <span>
-                        Bagikan kode ini ke tamu lewat undangan. Tautan pribadi tamu dibuat
-                        otomatis setelah mereka mendaftarkan wajah.
-                      </span>
-                    </div>
-                  )}
                 </div>
 
                 {/* Kode Fotografer */}
@@ -412,6 +470,70 @@ export default function PemilikDashboard() {
           </div>
         </div>
       )}
+
+      {/* Modal QR Undangan Tamu */}
+      {showQR && selectedEvent && (
+        <div className="fixed inset-0 bg-black/55 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+          <div className="sk-card w-full max-w-sm p-6 space-y-4 text-center">
+            <div>
+              <span className="sk-kicker justify-center mb-1.5">QR Undangan</span>
+              <h3 className="text-lg font-semibold">QR Kode Tamu</h3>
+            </div>
+
+            {/* Latar putih agar QR terbaca di mode gelap */}
+            <div className="inline-flex bg-white p-3 rounded-xl border border-line mx-auto">
+              <QRCodeCanvas
+                ref={qrCanvasRef}
+                value={`${window.location.origin}/tamu/${selectedEvent.guest_code}`}
+                size={208}
+                level="M"
+                marginSize={1}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <p className="text-sm text-dim font-medium leading-relaxed">
+                Scan QR untuk membuka halaman registrasi tamu
+              </p>
+              <div className="sk-code text-xs break-all">
+                {window.location.origin}/tamu/{selectedEvent.guest_code}
+              </div>
+            </div>
+
+            <div className="flex gap-3 justify-end pt-1">
+              <button type="button" onClick={() => setShowQR(false)} className="sk-btn-ghost sk-btn-soft">
+                Tutup
+              </button>
+              <button type="button" onClick={downloadQR} className="sk-btn-ghost">
+                <Download size={14} />
+                <span>Unduh PNG</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Konfirmasi Keluar */}
+      <ConfirmDialog
+        open={showLogout}
+        title="Keluar dari akun?"
+        message="Apakah Anda yakin ingin keluar?"
+        confirmLabel="Ya, Keluar"
+        danger
+        onConfirm={handleLogout}
+        onCancel={() => setShowLogout(false)}
+      />
+
+      {/* Konfirmasi Hapus Acara */}
+      <ConfirmDialog
+        open={showDelete}
+        title={`Hapus acara "${selectedEvent?.name || ''}"?`}
+        message="Semua tamu, foto, dan hasil pencocokan pada acara ini ikut terhapus permanen. Tindakan ini tidak bisa dibatalkan."
+        confirmLabel="Ya, Hapus"
+        danger
+        onConfirm={handleDeleteEvent}
+        onCancel={() => setShowDelete(false)}
+      />
 
       <sakuga-toast ref={toastRef} style={{ position: 'fixed', right: 24, bottom: 24 }} />
     </div>

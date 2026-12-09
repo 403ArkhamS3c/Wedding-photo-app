@@ -1,6 +1,6 @@
-import { useState, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Camera, Upload, CheckCircle2, ShieldCheck } from 'lucide-react';
+import { Camera, Upload, CheckCircle2, ShieldCheck, X } from 'lucide-react';
 import { useSakugaEvent, useSakugaToast, readSakugaValue } from '../lib/sakuga';
 
 export default function RegistrasiTamu() {
@@ -12,6 +12,12 @@ export default function RegistrasiTamu() {
   const [consent, setConsent] = useState(false);
   const [file, setFile] = useState(null);
   const [preview, setPreview] = useState(null);
+
+  // State kamera langsung (live cam)
+  const [camOpen, setCamOpen] = useState(false);
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
+  const captureInputRef = useRef(null); // fallback: input capture (ponsel)
 
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -34,6 +40,78 @@ export default function RegistrasiTamu() {
       setPreview(URL.createObjectURL(selected));
       setErrorMsg('');
     }
+    // reset supaya file yang sama bisa dipilih lagi
+    e.target.value = '';
+  };
+
+  // ---- Kamera langsung (live cam) ----------------------------------------
+  const stopCamera = () => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+    }
+    setCamOpen(false);
+  };
+
+  const openCamera = async () => {
+    setErrorMsg('');
+    // navigator.mediaDevices hanya ada di konteks aman (https / localhost).
+    // Di luar itu, jatuhkan ke input capture: ponsel langsung membuka kamera.
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      captureInputRef.current?.click();
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 960 } },
+        audio: false,
+      });
+      streamRef.current = stream;
+      setCamOpen(true);
+    } catch (err) {
+      setErrorMsg(
+        'Kamera tidak bisa diakses. Izinkan akses kamera pada peramban, ' +
+          'atau pilih berkas gambar.' +
+          (err?.name ? ` (${err.name})` : '')
+      );
+      // Cadangan: di ponsel, input capture langsung membuka aplikasi kamera
+      captureInputRef.current?.click();
+    }
+  };
+
+  // Pasang stream ke <video> setelah panel kamera dirender
+  useEffect(() => {
+    if (camOpen && videoRef.current && streamRef.current) {
+      videoRef.current.srcObject = streamRef.current;
+      videoRef.current.play?.().catch(() => {});
+    }
+  }, [camOpen]);
+
+  // Hentikan kamera saat komponen dilepas (pindah halaman / tab ditutup)
+  useEffect(() => () => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+    }
+  }, []);
+
+  // Ambil frame dari video -> berkas gambar
+  const captureSelfie = () => {
+    const video = videoRef.current;
+    if (!video || !video.videoWidth) return;
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext('2d').drawImage(video, 0, 0);
+    canvas.toBlob((blob) => {
+      if (!blob) return;
+      const captured = new File([blob], `selfie-${Date.now()}.jpg`, { type: 'image/jpeg' });
+      setFile(captured);
+      setPreview(URL.createObjectURL(captured));
+      setErrorMsg('');
+      stopCamera();
+      show('Selfie diambil dari kamera.');
+    }, 'image/jpeg', 0.92);
   };
 
   const handleSubmit = async (e) => {
@@ -180,7 +258,16 @@ export default function RegistrasiTamu() {
                 background: 'var(--color-soft)',
               }}
             >
-              {preview ? (
+              {camOpen ? (
+                <video
+                  ref={videoRef}
+                  autoPlay
+                  playsInline
+                  muted
+                  className="w-full h-full object-cover"
+                  style={{ transform: 'scaleX(-1)' }}
+                />
+              ) : preview ? (
                 <img src={preview} alt="Selfie Preview" className="w-full h-full object-cover" />
               ) : (
                 <div className="text-center p-4 text-dim">
@@ -191,17 +278,23 @@ export default function RegistrasiTamu() {
             </div>
 
             <div className="flex gap-2 justify-center mt-4">
-              <label className="sk-btn-ghost cursor-pointer">
-                <Camera size={14} />
-                <span>Ambil Selfie</span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  capture="user"
-                  onChange={handleFileChange}
-                  className="hidden"
-                />
-              </label>
+              {!camOpen ? (
+                <button type="button" onClick={openCamera} className="sk-btn-ghost">
+                  <Camera size={14} />
+                  <span>Ambil Selfie</span>
+                </button>
+              ) : (
+                <>
+                  <button type="button" onClick={captureSelfie} className="sk-btn-ghost">
+                    <Camera size={14} />
+                    <span>Ambil Foto</span>
+                  </button>
+                  <button type="button" onClick={stopCamera} className="sk-btn-ghost sk-btn-soft">
+                    <X size={14} />
+                    <span>Tutup Kamera</span>
+                  </button>
+                </>
+              )}
               <label className="sk-btn-ghost sk-btn-soft cursor-pointer">
                 <Upload size={14} />
                 <span>Pilih Berkas</span>
@@ -212,8 +305,22 @@ export default function RegistrasiTamu() {
                   className="hidden"
                 />
               </label>
+              {/* Cadangan bila live cam tidak tersedia (mis. izin ditolak) */}
+              <input
+                ref={captureInputRef}
+                type="file"
+                accept="image/*"
+                capture="user"
+                onChange={handleFileChange}
+                className="hidden"
+              />
             </div>
-            {file && (
+            {camOpen && (
+              <p className="text-center text-xs font-bold text-dim mt-2">
+                Posisikan wajah di tengah bingkai, lalu klik “Ambil Foto”.
+              </p>
+            )}
+            {file && !camOpen && (
               <p className="text-center text-xs font-bold text-acc mt-2">
                 ✓ {file.name}
               </p>
