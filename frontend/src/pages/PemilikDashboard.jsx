@@ -97,8 +97,6 @@ export default function PemilikDashboard() {
   // Buat Acara Baru via Backend API
   const handleCreateEvent = async (e) => {
     e.preventDefault();
-    const userStr = localStorage.getItem('user');
-    const user = userStr ? JSON.parse(userStr) : null;
     const eventName = readSakugaValue(eventNameRef).trim();
 
     if (!eventName) {
@@ -107,11 +105,14 @@ export default function PemilikDashboard() {
     }
 
     try {
+      const { data: { session } } = await supabase.auth.getSession();
       const response = await fetch(`${API_URL}/events`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session?.access_token || ''}`,
+        },
         body: JSON.stringify({
-          owner_id: user.id,
           name: eventName,
           event_date: eventDate
         })

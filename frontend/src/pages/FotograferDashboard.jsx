@@ -149,8 +149,10 @@ export default function FotograferDashboard() {
 
       setUploadStatus('Mengunggah dan mengirim foto ke pemrosesan AI...');
 
+      const { data: { session } } = await supabase.auth.getSession();
       const response = await fetch(`${API_URL}/photos/upload`, {
         method: 'POST',
+        headers: { Authorization: `Bearer ${session?.access_token || ''}` },
         body: formData
       });
 
