@@ -168,8 +168,9 @@ encode wajah — sampai face-service di-hosting terpisah (Render/Railway/Fly).
 
 - Ukuran body request maksimal **4,5 MB** → foto dikompresi dulu di browser
   (`frontend/src/utils/compressImage.js`, maks. 1920 px, JPEG 82%).
-- Setelah respons dikirim, fungsi bisa **dibekukan** → pemrosesan foto
-  lanjutan (loop match) berisiko terputus. Foto tetap tersimpan.
+- Pemrosesan latar belakang setelah respons dibungkus `waitUntil`
+  (`@vercel/functions`) supaya tidak dipotong, tetapi tetap dibatasi durasi
+  fungsi maksimal **300 detik** (plan Hobby) per permintaan.
 
 ## Aktivasi Login Google (opsional)
 

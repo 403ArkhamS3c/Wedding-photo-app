@@ -5,6 +5,10 @@ const { createClient } = require('@supabase/supabase-js');
 const axios = require('axios');
 const multer = require('multer');
 const FormData = require('form-data');
+// waitUntil: memberi tahu Vercel agar fungsi tetap berjalan setelah respons
+// dikirim. Tanpa ini, pemrosesan latar belakang bisa dibekukan di tengah jalan.
+// Di luar Vercel paket ini tetap aman (hanya meneruskan promise-nya).
+const { waitUntil } = require('@vercel/functions');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -192,9 +196,16 @@ app.post('/api/guests/register', upload.single('selfie'), async (req, res) => {
         });
 
     } catch (error) {
-        // Menangkap error, termasuk jika kualitas selfie kurang dari service Python[cite: 15]
+        // face-service tidak terjangkau (belum dijalankan / belum di-hosting)
+        if (error.isAxiosError && !error.response) {
+            return res.status(503).json({
+                error: 'Layanan pengenalan wajah sedang tidak tersedia. Silakan coba lagi nanti.'
+            });
+        }
+        // Pesan detail dari face-service (mis. "wajah tidak terdeteksi")
         const errMsg = error.response?.data?.detail || error.message;
-        res.status(500).json({ error: errMsg });
+        const status = error.response?.status || 500;
+        res.status(status >= 400 && status < 600 ? status : 500).json({ error: errMsg });
     }
 });
 
@@ -219,72 +230,76 @@ app.post('/api/photos/upload', requireAuth, upload.array('photos', 50), async (r
     // Respon segera dikembalikan agar fotografer tidak menunggu lama (opsional, pemrosesan berjalan di background)[cite: 3]
     res.json({ message: 'Foto diterima, pemrosesan berjalan di latar belakang', total: files.length });
 
-    // Loop pemrosesan setiap foto yang diunggah
-    for (const file of files) {
-        try {
-            // A. Simpan foto acara ke Supabase Storage (bucket event-photos)[cite: 39]
-            const filePath = `${event_id}/${Date.now()}_${file.originalname}`;
-            const { error: uploadError } = await supabase.storage
-                .from('event-photos')
-                .upload(filePath, file.buffer, { contentType: file.mimetype });
+    // Pemrosesan lanjutan dibungkus waitUntil: Vercel boleh memotong
+    // eksekusi begitu respons terkirim, kecuali pekerjaan ini dijanjikan.
+    waitUntil((async () => {
+        // Loop pemrosesan setiap foto yang diunggah
+        for (const file of files) {
+            try {
+                // A. Simpan foto acara ke Supabase Storage (bucket event-photos)[cite: 39]
+                const filePath = `${event_id}/${Date.now()}_${file.originalname}`;
+                const { error: uploadError } = await supabase.storage
+                    .from('event-photos')
+                    .upload(filePath, file.buffer, { contentType: file.mimetype });
 
-            if (uploadError) continue; // Lewati jika gagal unggah
+                if (uploadError) continue; // Lewati jika gagal unggah
 
-            // B. Catat baris di tabel photos dengan status processed = false[cite: 44]
-            const { data: photoRec, error: photoError } = await supabase
-                .from('photos')
-                .insert([{ event_id, uploaded_by: uploader_id, photo_path: filePath, processed: false }])
-                .select().single();
+                // B. Catat baris di tabel photos dengan status processed = false[cite: 44]
+                const { data: photoRec, error: photoError } = await supabase
+                    .from('photos')
+                    .insert([{ event_id, uploaded_by: uploader_id, photo_path: filePath, processed: false }])
+                    .select().single();
 
-            if (photoError) continue;
+                if (photoError) continue;
 
-            // C. Kirim foto ke Service Python untuk deteksi multi-wajah[cite: 15, 44]
-            const formData = new FormData();
-            formData.append('foto', file.buffer, file.originalname);
+                // C. Kirim foto ke Service Python untuk deteksi multi-wajah[cite: 15, 44]
+                const formData = new FormData();
+                formData.append('foto', file.buffer, file.originalname);
 
-            const pythonResponse = await axios.post(`${process.env.FACE_SERVICE_URL}/detect-multiple`, formData, {
-                headers: formData.getHeaders()
-            });
-
-            const embeddings = pythonResponse.data.embeddings || [];
-
-            // D. Jika ada wajah, cocokkan tiap wajah menggunakan query pgvector[cite: 14]
-            for (const embedding of embeddings) {
-                // Panggil fungsi RPC match_face yang baru saja kita buat di Supabase
-                const { data: matches, error: matchError } = await supabase.rpc('match_face', {
-                    query_embedding: `[${embedding}]`,
-                    match_event_id: event_id,
-                    match_threshold: threshold
+                const pythonResponse = await axios.post(`${process.env.FACE_SERVICE_URL}/detect-multiple`, formData, {
+                    headers: formData.getHeaders()
                 });
 
-                if (matchError || !matches || matches.length === 0) continue;
+                const embeddings = pythonResponse.data.embeddings || [];
 
-                // E. Simpan hasil yang melampaui threshold ke photo_matches[cite: 14, 45]
-                for (const match of matches) {
-                    await supabase
-                        .from('photo_matches')
-                        .insert([{ 
-                            photo_id: photoRec.id, 
-                            guest_id: match.guest_id, 
-                            similarity: match.similarity 
-                        }])
-                        // Abaikan jika terjadi duplikasi (unique constraint)[cite: 19]
-                        .catch(err => console.log('Duplikasi match diabaikan:', err.message));
+                // D. Jika ada wajah, cocokkan tiap wajah menggunakan query pgvector[cite: 14]
+                for (const embedding of embeddings) {
+                    // Panggil fungsi RPC match_face yang baru saja kita buat di Supabase
+                    const { data: matches, error: matchError } = await supabase.rpc('match_face', {
+                        query_embedding: `[${embedding}]`,
+                        match_event_id: event_id,
+                        match_threshold: threshold
+                    });
+
+                    if (matchError || !matches || matches.length === 0) continue;
+
+                    // E. Simpan hasil yang melampaui threshold ke photo_matches[cite: 14, 45]
+                    for (const match of matches) {
+                        await supabase
+                            .from('photo_matches')
+                            .insert([{ 
+                                photo_id: photoRec.id, 
+                                guest_id: match.guest_id, 
+                                similarity: match.similarity 
+                            }])
+                            // Abaikan jika terjadi duplikasi (unique constraint)[cite: 19]
+                            .catch(err => console.log('Duplikasi match diabaikan:', err.message));
+                    }
                 }
+
+                // F. Tandai foto selesai diproses[cite: 15, 45]
+                await supabase
+                    .from('photos')
+                    .update({ processed: true })
+                    .eq('id', photoRec.id);
+
+                processedCount++;
+            } catch (error) {
+                console.error(`Gagal memproses foto ${file.originalname}:`, error.message);
             }
-
-            // F. Tandai foto selesai diproses[cite: 15, 45]
-            await supabase
-                .from('photos')
-                .update({ processed: true })
-                .eq('id', photoRec.id);
-
-            processedCount++;
-        } catch (error) {
-            console.error(`Gagal memproses foto ${file.originalname}:`, error.message);
         }
-    }
-    console.log(`Pemrosesan batch selesai: ${processedCount}/${files.length} berhasil diproses.`);
+        console.log(`Pemrosesan batch selesai: ${processedCount}/${files.length} berhasil diproses.`);
+    })());
 });
 
 // ==========================================
