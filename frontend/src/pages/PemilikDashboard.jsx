@@ -126,7 +126,12 @@ export default function PemilikDashboard() {
         show(result.error || 'Gagal membuat acara.');
       }
     } catch (err) {
-      show('Gagal membuat acara: ' + err.message);
+      const offline = err?.message === 'Failed to fetch' || err?.name === 'TypeError';
+      show(
+        offline
+          ? 'Backend tidak terhubung. Jalankan dulu backend: cd backend && npm run dev (lalu coba lagi).'
+          : 'Gagal membuat acara: ' + err.message
+      );
     }
   };
 
@@ -172,7 +177,12 @@ export default function PemilikDashboard() {
       }
     } catch (err) {
       setShowDelete(false);
-      show('Gagal menghapus acara: ' + err.message);
+      const offline = err?.message === 'Failed to fetch' || err?.name === 'TypeError';
+      show(
+        offline
+          ? 'Backend tidak terhubung. Jalankan dulu backend: cd backend && npm run dev.'
+          : 'Gagal menghapus acara: ' + err.message
+      );
     }
   };
 
