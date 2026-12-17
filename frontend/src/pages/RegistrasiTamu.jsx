@@ -27,7 +27,17 @@ export default function RegistrasiTamu() {
   const nameRef = useRef(null);
   const consentRef = useRef(null);
   const submitRef = useRef(null);
+  const errorRef = useRef(null);
   const { ref: toastRef, show } = useSakugaToast();
+
+  // Pesan error dirender di atas kartu; di mobile pengguna biasanya sudah
+  // berada di bawah (dekat tombol), jadi gulirkan pesan error ke tengah
+  // layar agar terlihat — kalau tidak, terasa seperti tombol tidak bereaksi.
+  useEffect(() => {
+    if (errorMsg && errorRef.current) {
+      errorRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [errorMsg]);
 
   // Checkbox persetujuan memakai <sakuga-checkbox>
   useSakugaEvent(consentRef, 'change', (e) => {
@@ -222,7 +232,7 @@ export default function RegistrasiTamu() {
         </div>
 
         {errorMsg && (
-          <div className="sk-alert sk-alert-error" role="alert">
+          <div ref={errorRef} className="sk-alert sk-alert-error" role="alert">
             <span aria-hidden="true">⚠</span>
             <span>{errorMsg}</span>
           </div>

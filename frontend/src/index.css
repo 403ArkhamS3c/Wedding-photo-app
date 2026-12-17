@@ -131,6 +131,16 @@ sakuga-button::part(button) {
 
 sakuga-toast {
   z-index: 100;
+  /* Host-nya selalu berukuran 236×56 px di pojok kanan bawah meski pesan
+     tidak tampil — tanpa ini ia menelan tap (di mobile, tombol full-width
+     di bawah layar berada di baliknya). Pesan tetap terlihat, hanya tidak
+     menangkap klik. */
+  pointer-events: none;
+}
+
+sakuga-toast::part(close) {
+  /* Tombol ✕ tetap bisa diklik saat toast tampil */
+  pointer-events: auto;
 }
 
 /* ============================================================
@@ -161,6 +171,15 @@ sakuga-toast {
   .sk-btn-full::part(button) {
     width: 100%;
     text-align: center;
+  }
+
+  /* Target tap lebih tinggi di layar sentuh (±54 px) */
+  @media (max-width: 640px) {
+    .sk-btn-full::part(button) {
+      padding-top: 14px;
+      padding-bottom: 14px;
+      font-size: 15px;
+    }
   }
 
   /* Label kecil di atas judul */
