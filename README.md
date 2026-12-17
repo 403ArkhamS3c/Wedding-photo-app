@@ -7,7 +7,7 @@ yang memuat wajahnya sendiri** lewat tautan bertoken, tanpa perlu akun.
 Tampilan minimalis dan bersih, palet netral abu-abu, garis 1px, tipografi
 Inter, satu warna aksen, plus mode terang/gelap.
 
-> **Metode pencocokan (Desember 2026):** sistem **tidak** memakai AI.
+> **Metode pencocokan (Desember 2026):** sistem **Face-Recognition**.
 > Deteksi wajah memakai metode klasik **Viola–Jones / Haar cascade**
 > (OpenCV.js, dijalankan di browser fotografer), dan penentuan “foto siapa”
 > sepenuhnya **dipilih oleh tamu sendiri** di galerinya. Tidak ada vektor
@@ -46,7 +46,7 @@ Inter, satu warna aksen, plus mode terang/gelap.
 ```
 Browser fotografer (React + Vite :5173)
    │  1. kompresi foto (maks. 1920 px)
-   │  2. deteksi wajah: OpenCV.js Haar cascade (klasik, bukan AI)
+   │  2. deteksi wajah: OpenCV.js Haar cascade
    │     — dijalankan di Web Worker agar halaman tidak pernah membeku
    │  3. upload foto + koordinat wajah (JSON)
    ▼
@@ -164,9 +164,7 @@ Python, dan **tidak ada data biometrik/vektor wajah** yang disimpan.
 | 4. Lihat hasil | Tamu | Foto terpilih tampil di bagian atas galeri, bisa diunduh, bisa dikeluarkan lagi |
 
 **Kenapa deteksi wajahnya Haar cascade?** Metode Viola–Jones (2001) adalah
-algoritma deteksi konvensional berbasis fitur Haar — bukan jaringan saraf dan
-bukan AI. Dipilih karena ringan (berjalan di browser) dan sesuai keputusan
-untuk tidak memakai AI.
+algoritma deteksi konvensional berbasis fitur Haar — bukan jaringan saraf. Dipilih karena ringan (berjalan di browser).
 
 **Cadangan bila detektor gagal dimuat** (mis. CDN OpenCV.js terblokir):
 unggahan tetap berhasil, foto tampil sebagai foto utuh yang tetap bisa
