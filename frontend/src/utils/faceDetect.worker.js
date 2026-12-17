@@ -83,7 +83,11 @@ async function loadOpenCV() {
         });
       }
       if (!mod.Mat) throw new Error('OpenCV tidak siap');
-      return mod;
+      // PENTING: kembalikan true, BUKAN mod — objek cv adalah thenable yang
+      // mengembalikan dirinya sendiri; mengembalikannya lewat async function
+      // membuat promise mengadopsi dirinya sendiri dan tidak pernah selesai.
+      // Pemanggil membaca hasilnya dari self.cv.
+      return true;
     } catch (err) {
       lastError = err;
       self.cv = undefined; // coba sumber berikutnya
@@ -95,7 +99,9 @@ async function loadOpenCV() {
 // Siapkan OpenCV + classifier cascade (sekali saja per sesi worker).
 function initialize(cascadeUrl) {
   return (async () => {
-    cv = await loadOpenCV();
+    await loadOpenCV();
+    cv = self.cv; // hasilnya dibaca langsung (bukan lewat return thenable)
+    if (!cv || !cv.Mat) throw new Error('OpenCV tidak siap');
     const resp = await fetch(cascadeUrl);
     if (!resp.ok) throw new Error(`Gagal memuat cascade (${resp.status})`);
     const xml = await resp.text();
@@ -173,7 +179,9 @@ self.onmessage = (e) => {
   const msg = e.data || {};
 
   if (msg.type === 'init') {
-    if (!initPromise) initPromise = initialize(msg.cascadeUrl);
+    if (!initPromise) {
+      initPromise = initialize(msg.cascadeUrl);
+    }
     initPromise.then(
       () => self.postMessage({ type: 'ready' }),
       (err) => {

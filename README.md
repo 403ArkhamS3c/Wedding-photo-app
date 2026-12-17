@@ -176,10 +176,11 @@ dipilih tamu — tidak ada fitur yang hilang, hanya thumbnail crop-nya.
 **Ukuran unduhan pertama:** OpenCV.js (±10 MB) diunduh sekali saat fotografer
 mengunggah foto pertama (sudah di-cache peramban); file cascade Haar (±0,9 MB)
 diambil dari folder `public/` situs sendiri. Seluruh pemuatan dan deteksi
-berjalan di **Web Worker** (`src/utils/faceDetect.worker.js`) — tidak memakai
-thread UI, jadi tetap bisa menggulir halaman sambil deteksi berlangsung.
-Bila worker gagal (peramban lama), ada cadangan yang mendeteksi di thread UI
-dengan gambar diperkecil ke maksimum 1280 px.
+berjalan di **Web Worker** (`src/utils/faceDetect.worker.js`) — thread UI tidak
+pernah memuat OpenCV maupun menjalankan deteksi, jadi halaman tetap bisa
+digulir sambil deteksi berlangsung. Bila worker gagal (peramban sangat lama),
+deteksi pada batch itu **dilewati**: foto tetap terunggah dan tampil sebagai
+foto utuh — halaman tidak pernah membeku karena deteksi.
 
 ## Deploy (Vercel)
 
