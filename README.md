@@ -4,10 +4,7 @@ Aplikasi web untuk mengumpulkan foto-foto tamu pernikahan di satu galeri
 pribadi. Fotografer mengunggah foto acara, lalu setiap tamu **memilih foto
 yang memuat wajahnya sendiri** lewat tautan bertoken, tanpa perlu akun.
 
-Tampilan minimalis dan bersih, palet netral abu-abu, garis 1px, tipografi
-Inter, satu warna aksen, plus mode terang/gelap.
-
-> **Metode pencocokan (Desember 2026):** sistem **Face-Recognition**.
+> **Metode pencocokan (Desember 2026):** sistem **Deepface untuk Face-Recognition**.
 > Deteksi wajah memakai metode klasik **Viola–Jones / Haar cascade**
 > (OpenCV.js, dijalankan di browser fotografer), dan penentuan “foto siapa”
 > sepenuhnya **dipilih oleh tamu sendiri** di galerinya. Tidak ada vektor
@@ -75,7 +72,7 @@ versi online** — tidak ada komponen yang harus dijalankan lokal. Lihat bagian
 | Komponen | Teknologi |
 |---|---|
 | Frontend | React 19, Vite 8, React Router 7, Tailwind CSS 4, Supabase JS |
-| Deteksi wajah | OpenCV.js (Haar cascade / Viola–Jones) — dijalankan di browser, bukan AI |
+| Deteksi wajah | OpenCV.js (Haar cascade / Viola–Jones), Deepface dijalankan di browser |
 | Backend | Node.js, Express 5, Multer, Sharp (thumbnail), Supabase JS (service role) |
 | Database & Auth | Supabase (PostgreSQL + RLS) |
 | Storage | Supabase Storage, bucket `event-photos` (publik) & `guest-selfies` (privat) |
