@@ -2,17 +2,16 @@
 
 Aplikasi web untuk mengumpulkan foto-foto tamu pernikahan di satu galeri
 pribadi. Fotografer mengunggah foto acara, lalu setiap tamu **memilih foto
-yang memuat wajahnya sendiri** lewat tautan bertoken — tanpa perlu akun dan
-**tanpa AI / deep learning**.
+yang memuat wajahnya sendiri** lewat tautan bertoken, tanpa perlu akun.
 
-Tampilan minimalis dan bersih — palet netral abu-abu, garis 1px, tipografi
+Tampilan minimalis dan bersih, palet netral abu-abu, garis 1px, tipografi
 Inter, satu warna aksen, plus mode terang/gelap.
 
 > **Metode pencocokan (Desember 2026):** sistem **tidak** memakai AI.
 > Deteksi wajah memakai metode klasik **Viola–Jones / Haar cascade**
 > (OpenCV.js, dijalankan di browser fotografer), dan penentuan “foto siapa”
 > sepenuhnya **dipilih oleh tamu sendiri** di galerinya. Tidak ada vektor
-> biometrik yang disimpan. Lihat [Cara Kerja Pencocokan (Tanpa AI)](#cara-kerja-pencocokan-tanpa-ai).
+> biometrik yang disimpan. Lihat [Cara Kerja Face Recognition)](#cara-kerja-face-recognition).
 
 ## Fitur
 
@@ -23,14 +22,14 @@ Inter, satu warna aksen, plus mode terang/gelap.
 
 **Fotografer** (`/fotografer`)
 - Bergabung ke acara memakai kode fotografer
-- Mengunggah hingga 50 foto sekaligus — deteksi wajah jalan di browser
+- Mengunggah hingga 50 foto sekaligus, deteksi wajah jalan di browser
   lewat **Web Worker** (antarmuka tetap responsif saat unggah),
   backend membuat thumbnail crop-nya
 
 **Tamu** (tanpa akun)
-- Registrasi di `/tamu/:kodeTamu` — isi nama, ambil selfie lewat **kamera
+- Registrasi di `/tamu/:kodeTamu` isi nama, ambil selfie lewat **kamera
   langsung (live cam)** atau unggah berkas, setuju penyimpanan foto selfie
-- Galeri pribadi di `/gallery?token=...` — grid crop wajah dari seluruh foto
+- Galeri pribadi di `/gallery?token=...` grid crop wajah dari seluruh foto
   acara; **klik wajah Anda** untuk menambahkan foto ke galeri (bisa juga
   membatalkan pilihan)
 - Bisa **menghapus data dirinya** sendiri (baris tamu + semua pilihannya)
@@ -152,14 +151,14 @@ cd frontend && npm install && npm run dev
 
 Buka **http://localhost:5173**
 
-## Cara Kerja Pencocokan (Tanpa AI)
+## Cara Kerja Face Recognition
 
-Tidak ada model machine learning, tidak ada face-service, tidak ada server
+Tidak ada face-service, tidak ada server
 Python, dan **tidak ada data biometrik/vektor wajah** yang disimpan.
 
 | Tahap | Siapa | Cara kerja |
 |---|---|---|
-| 1. Unggah foto | Fotografer (browser) | Foto dikompresi (maks. 1920 px, JPEG 82%), lalu **deteksi wajah klasik Haar cascade** (OpenCV.js) menghasilkan koordinat kotak wajah — dijalankan di **Web Worker** (thread terpisah) sehingga halaman tidak membeku; semuanya di browser, tidak dikirim ke mana pun |
+| 1. Unggah foto | Fotografer (browser) | Foto dikompresi (maks. 1920 px, JPEG 82%), lalu **deteksi wajah klasik Haar cascade** (OpenCV.js) menghasilkan koordinat kotak wajah dijalankan di **Web Worker** (thread terpisah) sehingga halaman tidak membeku; semuanya di browser, tidak dikirim ke mana pun |
 | 2. Simpan & thumbnail | Backend (Vercel) | Foto masuk bucket `event-photos`; **sharp** memotong tiap wajah menjadi thumbnail 320 px (foto tanpa wajah → thumbnail foto utuh 480 px) dan mencatatnya ke tabel `photo_faces` |
 | 3. Pilih foto | Tamu (browser) | Galeri menampilkan grid crop wajah dari seluruh foto acara; tamu **mengklik wajah miliknya** → backend menulis `photo_matches` (via `POST /api/gallery/claim` dengan token galeri) |
 | 4. Lihat hasil | Tamu | Foto terpilih tampil di bagian atas galeri, bisa diunduh, bisa dikeluarkan lagi |
@@ -200,7 +199,7 @@ Environment variable yang di-set di dashboard Vercel
 | frontend | `VITE_SUPABASE_ANON_KEY` | anon key project Supabase |
 | frontend | `VITE_API_URL` | `https://wedding-photo-backend.vercel.app/api` |
 | backend | `SUPABASE_URL` | url project Supabase |
-| backend | `SUPABASE_SERVICE_ROLE_KEY` | service role key — **rahasia** |
+| backend | `SUPABASE_SERVICE_ROLE_KEY` | service role key **rahasia** |
 
 Deploy ulang setelah ada perubahan:
 
