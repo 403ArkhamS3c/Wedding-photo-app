@@ -391,30 +391,6 @@ Membuat akun dummy baru:
   sama sekali** — hanya backend (service_role) yang bisa membaca/menulis;
   frontend tidak pernah menerima atau mengirim vektor. Face-service berjalan
   di mesin lokal, jadi embedding tidak pernah melewati layanan pihak ketiga.
-
-## Status vs Dokumen (Skripsi v1.0 + v1.1)
-
-**Metode sesuai dokumen (Desember 2026):** sistem memakai **face recognition
-(DeepFace/ArcFace) + vector similarity search (cosine similarity di pgvector)**
-lewat face-service, dijalankan pada **mode lokal**. Pemilihan manual oleh tamu
-tetap dipertahankan — sebagai jalur utama di versi daring dan sebagai cadangan
-di mode lokal.
-
-- **Mode lokal:** DeepFace + pencocokan otomatis aktif penuh (lihat
-  [Cara Kerja Pencocokan](#cara-kerja-pencocokan)); evaluasi memakai
-  precision/recall atas pasangan foto–tamu dengan ambang dari kalibrasi
-  (sesuai rancangan pengujian §9 dokumen).
-- **Mode daring (Vercel):** tanpa face-service → deteksi kotak wajah Haar
-  cascade + pemilihan manual; seluruh fitur dasar tetap berfungsi.
-- Judul proyek di README ini mengikuti judul dokumen skripsi.
-
-Sudah: seluruh halaman, alur 3 peran, lupa password lengkap, RLS, akun uji,
-QR code asli (FR-08), konfirmasi logout, hapus acara oleh pemilik, live cam
-selfie, pilihan foto oleh tamu (pengganti FR-28 — tamu bebas memilih kapan
-saja sehingga “pencocokan ulang saat daftar belakangan” tidak relevan lagi),
-login Google (kode siap — provider perlu diaktifkan, lihat “Aktivasi
-Login Google”), dan face-service (encode + detect-multiple + match_face).
-
 Belum / disimulasikan: halaman Admin (W-06), endpoint
 `GET /public/events/:guestCode`, guard peran (TC-04), validasi tipe/ukuran
 file di backend, kalibrasi ambang `MATCH_THRESHOLD` dengan foto uji.
