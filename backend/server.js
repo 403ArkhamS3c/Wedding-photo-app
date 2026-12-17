@@ -43,6 +43,51 @@ const supabase = createClient(
 );
 
 // ==========================================
+// FACE-SERVICE (DeepFace) — MODE LOKAL
+// ==========================================
+// Pencocokan wajah memakai DeepFace (ArcFace + RetinaFace) lewat service
+// Python di folder face-service — service ini HANYA dijalankan di mesin
+// lokal (tidak di-deploy). Env FACE_SERVICE_URL tidak di-set di Vercel,
+// jadi produksi otomatis memakai jalur pemilihan manual seperti biasa.
+//
+// Kunci keselamatan: face-service TIDAK PERNAH menggagalkan unggahan/
+// registrasi. Bila tidak terjangkau (belum dijalankan, timeout, error),
+// pekerjaan dilewati dan fitur manual tetap berfungsi.
+const FACE_SERVICE_URL = (process.env.FACE_SERVICE_URL || '').replace(/\/+$/, '');
+const MATCH_THRESHOLD = parseFloat(process.env.MATCH_THRESHOLD || '0.68');
+
+// Kirim satu berkas ke endpoint face-service. Mengembalikan:
+//   { ok: true,  data }                 — respons JSON sukses
+//   { ok: false, http, detail }         — service hidup tapi menolak (4xx/5xx)
+//   { ok: false, network: true, detail }— service tidak terjangkau/timeout
+async function callFaceService(path, fieldName, buffer, filename, timeoutMs = 30000) {
+    if (!FACE_SERVICE_URL) return { ok: false, network: true, detail: 'FACE_SERVICE_URL tidak diset' };
+    const form = new FormData();
+    form.append(fieldName, new Blob([buffer]), filename);
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+        const resp = await fetch(`${FACE_SERVICE_URL}${path}`, {
+            method: 'POST',
+            body: form,
+            signal: ctrl.signal,
+        });
+        const text = await resp.text();
+        let data = null;
+        try { data = JSON.parse(text); } catch { /* bukan JSON — abaikan */ }
+        if (!resp.ok) {
+            return { ok: false, http: resp.status, detail: (data && data.detail) || `HTTP ${resp.status}` };
+        }
+        return { ok: true, data };
+    } catch (err) {
+        const detail = err && err.name === 'AbortError' ? `timeout ${timeoutMs} ms` : (err.message || String(err));
+        return { ok: false, network: true, detail };
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+// ==========================================
 // ENDPOINT: HEALTH CHECK
 // ==========================================
 app.get('/api/health', (req, res) => {
@@ -123,8 +168,10 @@ app.delete('/api/events/:id', async (req, res) => {
 // ENDPOINT: REGISTRASI TAMU
 // ==========================================
 // Tamu mendaftar dengan nama + selfie. Selfie disimpan sebagai foto
-// identitas di bucket privat — TIDAK diubah menjadi vektor/biometrik dan
-// tidak dipakai untuk pencocokan otomatis. Tamu menerima tautan galeri
+// identitas di bucket privat. Pada mode lokal (FACE_SERVICE_URL di-set),
+// selfie juga diekstrak menjadi vektor embedding oleh face-service dan
+// disimpan di guest_faces untuk pencocokan otomatis; tanpa face-service,
+// tamu tetap memilih foto sendiri di galeri. Tamu menerima tautan galeri
 // pribadi lewat access_token.
 app.post('/api/guests/register', upload.single('selfie'), async (req, res) => {
     const { guest_code, name } = req.body;
@@ -144,7 +191,27 @@ app.post('/api/guests/register', upload.single('selfie'), async (req, res) => {
             return res.status(404).json({ error: 'Kode tamu tidak valid' });
         }
 
-        // 2. Simpan selfie ke Supabase Storage (bucket privat 'guest-selfies')
+        // 2. (Mode lokal) Ekstraksi embedding wajah lewat face-service
+        //    (POST /encode → DeepFace ArcFace). Dijalankan SEBELUM menulis
+        //    data apa pun supaya selfie buram/tanpa wajah bisa ditolak di
+        //    sini tanpa meninggalkan baris tamu setengah jadi.
+        //    Bila service tidak terjangkau → lanjut TANPA embedding
+        //    (pencocokan manual tetap tersedia); unggahan tidak gagal.
+        let embedding = null;
+        if (FACE_SERVICE_URL) {
+            const enc = await callFaceService('/encode', 'selfie', file.buffer, file.originalname, 60000);
+            if (enc.ok && enc.data && Array.isArray(enc.data.embedding)) {
+                embedding = enc.data.embedding;
+            } else if (enc.http >= 400 && enc.http < 500) {
+                // Service hidup dan menolak kualitas selfie (blurry /
+                // too_dark / no_face) — minta tamu mengambil ulang.
+                return res.status(enc.http).json({ error: enc.detail });
+            } else {
+                console.warn('Registrasi lanjut tanpa embedding (face-service tidak terjangkau):', enc.detail);
+            }
+        }
+
+        // 3. Simpan selfie ke Supabase Storage (bucket privat 'guest-selfies')
         const filePath = `${event.id}/${Date.now()}_${file.originalname}`;
         const { error: uploadError } = await supabase.storage
             .from('guest-selfies')
@@ -152,10 +219,10 @@ app.post('/api/guests/register', upload.single('selfie'), async (req, res) => {
 
         if (uploadError) throw uploadError;
 
-        // 3. Buat token akses pribadi untuk tamu membuka galerinya nanti[cite: 11]
+        // 4. Buat token akses pribadi untuk tamu membuka galerinya nanti[cite: 11]
         const access_token = Math.random().toString(36).substring(2) + Date.now().toString(36);
 
-        // 4. Simpan data tamu ke tabel guests dan catat waktu persetujuan (consent_at)[cite: 18]
+        // 5. Simpan data tamu ke tabel guests dan catat waktu persetujuan (consent_at)[cite: 18]
         const { data: guest, error: guestError } = await supabase
             .from('guests')
             .insert([{
@@ -167,6 +234,23 @@ app.post('/api/guests/register', upload.single('selfie'), async (req, res) => {
             .select().single();
 
         if (guestError) throw guestError;
+
+        // 6. (Mode lokal) Simpan vektor wajah ke guest_faces (pgvector).
+        //    Best effort: bila tabel belum ada (migrasi belum dijalankan)
+        //    registrasi TETAP sukses — hanya pencocokan otomatisnya yang
+        //    menunggu migrasi database/migrasi-face-recognition.sql.
+        if (embedding) {
+            const { error: faceError } = await supabase
+                .from('guest_faces')
+                .insert([{
+                    guest_id: guest.id,
+                    selfie_path: filePath,
+                    embedding: `[${embedding}]`,
+                }]);
+            if (faceError) {
+                console.warn('guest_faces gagal disimpan — jalankan database/migrasi-face-recognition.sql di SQL Editor Supabase:', faceError.message);
+            }
+        }
 
         // Berhasil dan tautan pribadi diberikan[cite: 15]
         res.json({
@@ -185,9 +269,11 @@ app.post('/api/guests/register', upload.single('selfie'), async (req, res) => {
 // ENDPOINT: FOTOGRAFER MENGUNGGAH FOTO ACARA
 // ==========================================
 // Koordinat wajah (opsional) datang dari browser fotografer — hasil deteksi
-// Haar cascade klasik di frontend/src/utils/faceDetect.js. Backend hanya
-// membuat thumbnail crop dengan sharp, tanpa AI dan tanpa face-service.
-// multer memakai upload.fields karena ada dua field: 'photos' dan 'faces'.
+// Haar cascade klasik di frontend/src/utils/faceDetect.js. Backend membuat
+// thumbnail crop dengan sharp; pada mode lokal (FACE_SERVICE_URL) backend
+// juga mengirim foto ke face-service untuk pencocokan otomatis di latar
+// belakang. multer memakai upload.fields karena ada dua field: 'photos'
+// dan 'faces'.
 const clampInt = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(Number(v) || 0)));
 
 // Satu wajah (kotak deteksi) -> thumbnail square 320 px untuk galeri tamu.
@@ -338,6 +424,61 @@ app.post('/api/photos/upload', requireAuth, upload.fields([
             if (doneIds.length > 0) {
                 await supabase.from('photos').update({ processed: true }).in('id', doneIds);
             }
+
+            // 6. (Mode lokal) Pencocokan otomatis — DeepFace + vector
+            //    similarity: face-service mengekstrak embedding tiap wajah
+            //    pada foto, lalu fungsi pgvector match_face membandingkannya
+            //    dengan vektor wajah tamu se-acara (cosine >= threshold).
+            //    Hasilnya ditulis ke photo_matches (foto langsung muncul di
+            //    galeri tamu). Tanpa FACE_SERVICE_URL (kondisi Vercel)
+            //    langkah ini dilewati — tamu memilih manual seperti biasa.
+            if (FACE_SERVICE_URL && uploaded.length > 0) {
+                let matchCount = 0;
+                let warnedRpc = false;
+                for (const s of uploaded) {
+                    const photoId = idByPath[s.filePath];
+                    if (!photoId) continue;
+
+                    const det = await callFaceService('/detect-multiple', 'foto', s.file.buffer, s.file.originalname, 30000);
+                    if (!det.ok || !det.data || !Array.isArray(det.data.embeddings)) continue;
+
+                    for (const emb of det.data.embeddings) {
+                        const { data: matches, error: rpcErr } = await supabase.rpc('match_face', {
+                            query_embedding: `[${emb}]`,
+                            match_event_id: event_id,
+                            match_threshold: MATCH_THRESHOLD,
+                        });
+                        if (rpcErr) {
+                            if (!warnedRpc) {
+                                warnedRpc = true;
+                                console.warn('match_face gagal — jalankan database/migrasi-face-recognition.sql di SQL Editor Supabase:', rpcErr.message);
+                            }
+                            continue;
+                        }
+                        if (!matches || matches.length === 0) continue;
+
+                        // upsert dengan ignoreDuplicates: aman dijalankan
+                        // berulang (unique constraint photo_id+guest_id).
+                        const rows = matches.map((m) => ({
+                            photo_id: photoId,
+                            guest_id: m.guest_id,
+                            similarity: m.similarity,
+                        }));
+                        const { error: insErr } = await supabase
+                            .from('photo_matches')
+                            .upsert(rows, { onConflict: 'photo_id,guest_id', ignoreDuplicates: true });
+                        if (insErr) {
+                            console.error('photo_matches gagal disimpan:', insErr.message);
+                        } else {
+                            matchCount += rows.length;
+                        }
+                    }
+                }
+                if (matchCount > 0) {
+                    console.log(`Pencocokan otomatis: ${matchCount} pasangan foto-tamu masuk galeri.`);
+                }
+            }
+
             console.log(`Batch selesai: ${uploaded.length}/${files.length} foto, ${faceRows.length} thumbnail.`);
         } catch (error) {
             console.error('Gagal memproses batch unggahan:', error.message);
@@ -346,10 +487,11 @@ app.post('/api/photos/upload', requireAuth, upload.fields([
 });
 
 // ==========================================
-// ENDPOINT: TAMU MEMILIH / MENGGELUARKAN FOTO
+// ENDPOINT: TAMU MEMILIH / MENGELUARKAN FOTO
 // ==========================================
-// Pencocokan sepenuhnya dipilih oleh tamu sendiri (tanpa AI): tamu mengklik
-// crop wajahnya di galeri, lalu baris masuk ke photo_matches. Autentikasi
+// Pemilihan foto tetap sepenuhnya di tangan tamu: tamu mengklik crop
+// wajahnya di galeri, lalu baris masuk ke photo_matches (jalur ini juga
+// menjadi cadangan bila pencocokan otomatis tidak aktif). Autentikasi
 // memakai access_token galeri (bukan JWT) karena tamu tidak punya akun.
 async function guestFromToken(token) {
     if (!token) return null;

@@ -1,14 +1,15 @@
-# Wedding Photo App, Galeri Foto Tamu Pernikahan
+# Penerapan Metode Face Recognition dan Vector Similarity Search untuk Pencocokan Otomatis Foto Tamu Undangan Pernikahan Berbasis Web
 
 Aplikasi web untuk mengumpulkan foto-foto tamu pernikahan di satu galeri
 pribadi. Fotografer mengunggah foto acara, lalu setiap tamu **memilih foto
-yang memuat wajahnya sendiri** lewat tautan bertoken, tanpa perlu akun.
+yang memuat wajahnya sendiri** lewat tautan bertoken — tanpa perlu akun.
 
-> **Metode pencocokan (Desember 2026):** sistem **Deepface untuk Face-Recognition**.
-> Deteksi wajah memakai metode klasik **Viola–Jones / Haar cascade**
-> (OpenCV.js, dijalankan di browser fotografer), dan penentuan “foto siapa”
-> sepenuhnya **dipilih oleh tamu sendiri** di galerinya. Tidak ada vektor
-> biometrik yang disimpan. Lihat [Cara Kerja Face Recognition)](#cara-kerja-face-recognition).
+Pencocokan wajah memakai **DeepFace (ArcFace)** dan **cosine similarity
+di pgvector**, dijalankan oleh **face-service** (folder `face-service`,
+Python + FastAPI) di mesin lokal. Versi daring di Vercel berjalan tanpa
+face-service, sehingga tamu memilih foto secara manual — keduanya selalu
+tersedia sebagai jalur utama dan cadangan. Lihat
+[Cara Kerja Pencocokan](#cara-kerja-pencocokan).
 
 ## Fitur
 
@@ -19,16 +20,18 @@ yang memuat wajahnya sendiri** lewat tautan bertoken, tanpa perlu akun.
 
 **Fotografer** (`/fotografer`)
 - Bergabung ke acara memakai kode fotografer
-- Mengunggah hingga 50 foto sekaligus, deteksi wajah jalan di browser
+- Mengunggah hingga 50 foto sekaligus — deteksi kotak wajah jalan di browser
   lewat **Web Worker** (antarmuka tetap responsif saat unggah),
   backend membuat thumbnail crop-nya
 
 **Tamu** (tanpa akun)
-- Registrasi di `/tamu/:kodeTamu` isi nama, ambil selfie lewat **kamera
+- Registrasi di `/tamu/:kodeTamu` — isi nama, ambil selfie lewat **kamera
   langsung (live cam)** atau unggah berkas, setuju penyimpanan foto selfie
-- Galeri pribadi di `/gallery?token=...` grid crop wajah dari seluruh foto
+- Galeri pribadi di `/gallery?token=...` — grid crop wajah dari seluruh foto
   acara; **klik wajah Anda** untuk menambahkan foto ke galeri (bisa juga
   membatalkan pilihan)
+- Pada mode lokal, foto yang wajahnya cocok **masuk otomatis** ke galeri
+  (hasil cosine similarity) — pilihan manual tetap tersedia kapan saja
 - Bisa **menghapus data dirinya** sendiri (baris tamu + semua pilihannya)
 
 **Lainnya**
@@ -43,14 +46,20 @@ yang memuat wajahnya sendiri** lewat tautan bertoken, tanpa perlu akun.
 ```
 Browser fotografer (React + Vite :5173)
    │  1. kompresi foto (maks. 1920 px)
-   │  2. deteksi wajah: OpenCV.js Haar cascade
+   │  2. deteksi kotak wajah: OpenCV.js Haar cascade
    │     — dijalankan di Web Worker agar halaman tidak pernah membeku
    │  3. upload foto + koordinat wajah (JSON)
    ▼
 Backend Node.js (Express :5000 / Vercel)
    │  simpan foto → buat thumbnail crop (sharp) → catat ke database
+   │
+   │  (mode lokal, bila FACE_SERVICE_URL di-set)
+   ├─► Face-service Python (FastAPI + DeepFace, localhost:8000)
+   │      POST /encode         → embedding ArcFace selfie tamu
+   │      POST /detect-multiple→ embedding tiap wajah pada foto
+   │      └─ match_face() di pgvector (cosine similarity) → photo_matches
    ▼
-Supabase (Postgres + Auth + Storage)  [RLS aktif]
+Supabase (Postgres + pgvector + Auth + Storage)  [RLS aktif]
 
 Browser tamu
    ├─ query data langsung ──► Supabase (baca foto & crop wajah)
@@ -63,18 +72,22 @@ backend.
 
 **Versi produksi:** frontend dan backend sama-sama di-hosting di Vercel
 (<https://wedding-photo-app-kohl.vercel.app> →
-<https://wedding-photo-backend.vercel.app/api>). **Semua fitur berfungsi di
-versi online** — tidak ada komponen yang harus dijalankan lokal. Lihat bagian
-[Deploy (Vercel)](#deploy-vercel).
+<https://wedding-photo-backend.vercel.app/api>). Seluruh fitur dasar
+berfungsi di versi online; **face-service hanya dijalankan di mesin lokal**
+(karena membutuhkan Python + memori yang tidak tersedia di serverless), jadi
+pencocokan otomatis berlaku di mode lokal, sedangkan versi daring memakai
+pemilihan manual oleh tamu. Lihat bagian [Deploy (Vercel)](#deploy-vercel).
 
 ## Tech Stack
 
 | Komponen | Teknologi |
 |---|---|
 | Frontend | React 19, Vite 8, React Router 7, Tailwind CSS 4, Supabase JS |
-| Deteksi wajah | OpenCV.js (Haar cascade / Viola–Jones), Deepface dijalankan di browser |
+| Face recognition | **DeepFace (model ArcFace, detektor RetinaFace)** lewat service **FastAPI** — dijalankan di mesin lokal (folder `face-service`) |
+| Deteksi kotak wajah | OpenCV.js (Haar cascade / Viola–Jones) — dijalankan di browser, untuk thumbnail crop |
 | Backend | Node.js, Express 5, Multer, Sharp (thumbnail), Supabase JS (service role) |
-| Database & Auth | Supabase (PostgreSQL + RLS) |
+| Database & Auth | Supabase (PostgreSQL + **pgvector** + RLS) |
+| Pencocokan | Cosine similarity via fungsi `match_face()` (pgvector `<=>`), ambang `MATCH_THRESHOLD` |
 | Storage | Supabase Storage, bucket `event-photos` (publik) & `guest-selfies` (privat) |
 
 ## Struktur Folder
@@ -82,34 +95,43 @@ versi online** — tidak ada komponen yang harus dijalankan lokal. Lihat bagian
 ```
 wedding-photo-app/
 ├── frontend/          # React app (src/pages: 8 halaman)
-│   ├── public/cascades/       # file Haar cascade (deteksi wajah klasik)
+│   ├── public/cascades/       # file Haar cascade (deteksi kotak wajah)
 │   ├── public/sakuga-vfx/     # komponen kontrol custom element
 │   ├── src/utils/faceDetect.js # klien deteksi wajah (worker + cadangan)
 │   └── src/utils/faceDetect.worker.js # Web Worker deteksi Haar cascade
 ├── backend/           # Express: upload foto, registrasi tamu, pilihan foto
 │   ├── server.js
 │   └── buat-akun-dummy.sh    # script buat akun uji
+├── face-service/      # FastAPI + DeepFace (MODE LOKAL saja)
+│   ├── app.py                # POST /encode & POST /detect-multiple
+│   ├── requirements.txt      # deepface, fastapi, onnxruntime, ...
+│   └── .venv/                # virtualenv (di-ignore git)
 ├── database/
-│   ├── schema.sql             # ekspor skema Supabase (tabel, RLS, bucket)
-│   └── migrasi-tanpa-ai.sql   # migrasi sekali jalan (WAJIB — lihat bawah)
+│   ├── schema.sql                   # ekspor skema Supabase (tabel, RLS, bucket)
+│   ├── migrasi-tanpa-ai.sql         # migrasi 1: tabel thumbnail photo_faces
+│   └── migrasi-face-recognition.sql # migrasi 2: guest_faces + match_face (WAJIB utk mode lokal)
 ├── note.txt           # catatan lokal (TIDAK di-push): server, akun dummy
 └── README.md
 ```
 
 ## Cara Menjalankan
 
-**Prasyarat:** Node.js 18+, akun Supabase.
+**Prasyarat:** Node.js 18+, Python 3.10+ (untuk mode lokal), akun Supabase.
 
 ### 0. Jalankan migrasi database (sekali jalan)
 
-Buka **Supabase Dashboard → project → SQL Editor**, tempel seluruh isi
-[`database/migrasi-tanpa-ai.sql`](database/migrasi-tanpa-ai.sql) lalu **Run**.
-Isinya: menghapus tabel vektor wajah lama (`guest_faces`) dan membuat tabel
-thumbnail `photo_faces`.
+Buka **Supabase Dashboard → project → SQL Editor** dan **Run** dua file ini
+(urutan bebas, keduanya idempoten):
 
-> Tanpa migrasi ini aplikasi tetap jalan, tetapi galeri tamu memakai cadangan
-> berupa foto utuh (lebih berat dimuat) dan foto unggahan tidak mendapat
-> thumbnail crop wajah.
+1. [`database/migrasi-tanpa-ai.sql`](database/migrasi-tanpa-ai.sql) —
+   membuat tabel thumbnail `photo_faces` (galeri menampilkan crop wajah).
+2. [`database/migrasi-face-recognition.sql`](database/migrasi-face-recognition.sql) —
+   membuat ekstensi **pgvector**, tabel `guest_faces` (vektor wajah tamu),
+   index HNSW, dan fungsi `match_face()` untuk cosine similarity.
+
+> Tanpa migrasi (1) galeri memakai cadangan foto utuh; tanpa migrasi (2)
+> mode lokal tetap jalan tetapi pencocokan otomatis dilewati (pilihan manual
+> tetap berfungsi) — keduanya tidak pernah menggagalkan unggahan.
 
 ### 1. Konfigurasi environment
 
@@ -127,6 +149,8 @@ VITE_API_URL=http://localhost:5000/api
 PORT=5000
 SUPABASE_URL=...
 SUPABASE_SERVICE_ROLE_KEY=...   # rahasia — jangan pernah di-push
+FACE_SERVICE_URL=http://localhost:8000   # mode lokal; HAPUS di Vercel
+MATCH_THRESHOLD=0.68                      # ambang cosine similarity
 ```
 
 > **Soal deploy:** versi online memakai
@@ -136,32 +160,70 @@ SUPABASE_SERVICE_ROLE_KEY=...   # rahasia — jangan pernah di-push
 > dan jalankan backend di komputer sendiri — detailnya di bagian
 > [Deploy (Vercel)](#deploy-vercel).
 
-### 2. Jalankan dua server di dua terminal
+### 2. Jalankan server di tiga terminal
 
 ```bash
-# Terminal 1 — backend (:5000)
+# Terminal 1 — face-service (DeepFace, mode lokal; opsional tapi
+# diperlukan untuk pencocokan otomatis)
+cd face-service
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/uvicorn app:app --port 8000
+# cek: buka http://localhost:8000/health → {"status":"ok"}
+# (model ArcFace & RetinaFace terunduh otomatis saat pertama dipakai)
+
+# Terminal 2 — backend (:5000)
 cd backend && npm install && npm run dev
 
-# Terminal 2 — frontend (:5173)
+# Terminal 3 — frontend (:5173)
 cd frontend && npm install && npm run dev
 ```
 
 Buka **http://localhost:5173**
 
-## Cara Kerja Face Recognition
+> Tanpa Terminal 1 pun aplikasi tetap jalan penuh — hanya pencocokan
+> otomatisnya yang dilewati (registrasi & unggah tidak pernah gagal karena
+> face-service). `npm run face` di folder `backend` juga bisa dipakai untuk
+> menjalankan face-service tanpa mengaktifkan venv manual.
 
-Tidak ada face-service, tidak ada server
-Python, dan **tidak ada data biometrik/vektor wajah** yang disimpan.
+## Cara Kerja Pencocokan
+
+Ada dua mode yang memakai tabel alur sama; penentunya ada atau tidaknya
+`FACE_SERVICE_URL` di backend.
+
+### Mode lokal — DeepFace + vector similarity (otomatis)
 
 | Tahap | Siapa | Cara kerja |
 |---|---|---|
-| 1. Unggah foto | Fotografer (browser) | Foto dikompresi (maks. 1920 px, JPEG 82%), lalu **deteksi wajah klasik Haar cascade** (OpenCV.js) menghasilkan koordinat kotak wajah dijalankan di **Web Worker** (thread terpisah) sehingga halaman tidak membeku; semuanya di browser, tidak dikirim ke mana pun |
+| 1. Registrasi tamu | Tamu → backend → face-service | Selfie dikirim ke `POST /encode`; DeepFace (**ArcFace**) mengekstrak **embedding 512 dimensi**, dengan validasi kualitas (tidak buram, tidak terlalu gelap, tepat satu wajah) → vektor disimpan ke `guest_faces` (pgvector) |
+| 2. Unggah foto | Fotografer (browser) | Foto dikompresi (maks. 1920 px, JPEG 82%); **deteksi kotak wajah Haar cascade** di Web Worker menghasilkan koordinat untuk thumbnail; upload ke backend |
+| 3. Ekstraksi wajah foto | Backend → face-service | `POST /detect-multiple` menghasilkan embedding tiap wajah pada foto (di latar belakang, setelah thumbnail jadi) |
+| 4. Pencocokan | Backend → Supabase | Fungsi `match_face()` membandingkan embedding foto dengan seluruh vektor tamu se-acara memakai **cosine similarity** (`1 - jarak cosine`) — yang nilainya ≥ `MATCH_THRESHOLD` (default **0,68**) ditulis ke `photo_matches`, foto langsung muncul di galeri tamu |
+| 5. Pilih/keluarkan | Tamu (browser) | Tamu tetap bebas menambah atau mengeluarkan foto sendiri kapan saja |
+
+### Mode daring — Vercel (tanpa face-service, pemilihan manual)
+
+`FACE_SERVICE_URL` tidak di-set di Vercel (face-service butuh Python + memori
+yang tidak tersedia di serverless), jadi langkah 1, 3, dan 4 dilewati:
+
+| Tahap | Siapa | Cara kerja |
+|---|---|---|
+| 1. Unggah foto | Fotografer (browser) | Sama seperti di atas — kompresi + deteksi kotak wajah Haar cascade di Web Worker |
 | 2. Simpan & thumbnail | Backend (Vercel) | Foto masuk bucket `event-photos`; **sharp** memotong tiap wajah menjadi thumbnail 320 px (foto tanpa wajah → thumbnail foto utuh 480 px) dan mencatatnya ke tabel `photo_faces` |
-| 3. Pilih foto | Tamu (browser) | Galeri menampilkan grid crop wajah dari seluruh foto acara; tamu **mengklik wajah miliknya** → backend menulis `photo_matches` (via `POST /api/gallery/claim` dengan token galeri) |
+| 3. Pilih foto | Tamu (browser) | Galeri menampilkan grid crop wajah; tamu **mengklik wajah miliknya** → backend menulis `photo_matches` (via `POST /api/gallery/claim` dengan token galeri) |
 | 4. Lihat hasil | Tamu | Foto terpilih tampil di bagian atas galeri, bisa diunduh, bisa dikeluarkan lagi |
 
-**Kenapa deteksi wajahnya Haar cascade?** Metode Viola–Jones (2001) adalah
-algoritma deteksi konvensional berbasis fitur Haar — bukan jaringan saraf. Dipilih karena ringan (berjalan di browser).
+**Kenapa deteksi kotak wajahnya Haar cascade?** Metode Viola–Jones (2001)
+adalah algoritma deteksi konvensional berbasis fitur Haar — ringan dan
+berjalan langsung di browser, dipakai untuk menentukan lokasi wajah agar
+thumbnail crop-nya tepat, sementara pengenalan wajahnya tetap diserahkan ke
+DeepFace.
+
+**Kenapa pengenalan wajahnya DeepFace (ArcFace)?** Model embedding wajah
+yang sudah teruji publik — satu selfie menjadi vektor 512 dimensi, lalu
+pencocokan dilakukan sebagai perhitungan **cosine similarity** murni di
+pgvector (bukan model baru yang dilatih ulang; tidak ada data yang dikirim
+ke layanan pihak ketiga — face-service berjalan di mesin sendiri).
 
 **Cadangan bila detektor gagal dimuat** (mis. CDN OpenCV.js terblokir):
 unggahan tetap berhasil, foto tampil sebagai foto utuh yang tetap bisa
@@ -175,6 +237,10 @@ pernah memuat OpenCV maupun menjalankan deteksi, jadi halaman tetap bisa
 digulir sambil deteksi berlangsung. Bila worker gagal (peramban sangat lama),
 deteksi pada batch itu **dilewati**: foto tetap terunggah dan tampil sebagai
 foto utuh — halaman tidak pernah membeku karena deteksi.
+
+Di sisi face-service, model ArcFace & RetinaFace (puluhan MB) terunduh otomatis
+sekali saat permintaan pertama, lalu di-cache. Kebutuhan face-service:
+±1,5–2 GB memori karena model dimuat sekali di RAM.
 
 ## Deploy (Vercel)
 
@@ -194,7 +260,11 @@ Environment variable yang di-set di dashboard Vercel
 | frontend | `VITE_SUPABASE_ANON_KEY` | anon key project Supabase |
 | frontend | `VITE_API_URL` | `https://wedding-photo-backend.vercel.app/api` |
 | backend | `SUPABASE_URL` | url project Supabase |
-| backend | `SUPABASE_SERVICE_ROLE_KEY` | service role key **rahasia** |
+| backend | `SUPABASE_SERVICE_ROLE_KEY` | service role key — **rahasia** |
+
+> **Sengaja TIDAK di-set di Vercel:** `FACE_SERVICE_URL` dan
+> `MATCH_THRESHOLD` — keduanya hanya untuk mode lokal. Dengan begitu versi
+> daring otomatis memakai jalur pemilihan manual, tanpa perubahan kode.
 
 Deploy ulang setelah ada perubahan:
 
@@ -203,9 +273,9 @@ cd frontend && npx vercel --prod    # frontend
 cd backend  && npx vercel --prod    # backend
 ```
 
-**Seluruh fitur berfungsi lewat Vercel** (tanpa server lokal): login, buat &
-hapus acara, QR kode, dashboard, registrasi tamu, unggah foto + deteksi wajah
-(di browser fotografer), pilihan foto tamu, dan galeri.
+**Seluruh fitur dasar berfungsi lewat Vercel** (tanpa server lokal): login,
+buat & hapus acara, QR kode, dashboard, registrasi tamu, unggah foto +
+deteksi kotak wajah (di browser fotografer), pilihan foto tamu, dan galeri.
 
 **Batasan Vercel yang perlu diketahui:**
 
@@ -268,19 +338,31 @@ Supabase; tanpa token → `401`. Endpoint bertanda **token galeri** menerima
 | POST | `/api/events` | buat acara — **JWT wajib** (pemilik diambil dari token) |
 | DELETE | `/api/events/:id` | hapus acara — **JWT wajib** + wajib pemilik; data turunan ikut terhapus |
 | POST | `/api/profiles/ensure` | buat baris profil saat login pertama — **JWT wajib** |
-| POST | `/api/guests/register` | registrasi tamu (multipart, field `selfie`) — publik, divalidasi `guest_code` |
-| POST | `/api/photos/upload` | unggah foto (multipart: `photos` maks. 50 file + `faces` JSON koordinat wajah) — **JWT wajib** |
+| POST | `/api/guests/register` | registrasi tamu (multipart, field `selfie`) — publik, divalidasi `guest_code`; pada mode lokal selfie juga diekstrak menjadi embedding oleh face-service |
+| POST | `/api/photos/upload` | unggah foto (multipart: `photos` maks. 50 file + `faces` JSON koordinat wajah) — **JWT wajib**; pada mode lokal foto dikirim ke face-service untuk pencocokan otomatis di latar belakang |
 | POST | `/api/gallery/claim` | tamu memilih foto masuk galerinya — **token galeri** |
 | DELETE | `/api/gallery/claim` | tamu mengeluarkan foto dari galerinya — **token galeri** |
 
+**Face-service (`localhost:8000`, mode lokal)**
+
+| Method | Path | Fungsi |
+|---|---|---|
+| GET | `/health` | cek status service |
+| POST | `/encode` | selfie → embedding ArcFace (validasi kualitas: `blurry`, `too_dark`, `no_face`, `multiple_faces`) |
+| POST | `/detect-multiple` | foto acara → daftar embedding tiap wajah (confidence ≥ 0,8) |
+
 ## Tabel Database
 
-`profiles` · `events` · `guests` · `photos` · `photo_matches` · `photo_faces` · `event_photographers`
+`profiles` · `events` · `guests` · `photos` · `photo_matches` · `photo_faces` · `guest_faces` · `event_photographers`
 
 Skema lengkap (DDL, index, policy RLS, bucket Storage) ada di
-[`database/schema.sql`](database/schema.sql). Migrasi penggantian metode
-(tanpa AI) ada di [`database/migrasi-tanpa-ai.sql`](database/migrasi-tanpa-ai.sql)
-— jalankan sekali di SQL Editor, lihat langkah 0 di
+[`database/schema.sql`](database/schema.sql). Dua migrasi sekali jalan:
+
+- [`database/migrasi-tanpa-ai.sql`](database/migrasi-tanpa-ai.sql) — tabel thumbnail `photo_faces`;
+- [`database/migrasi-face-recognition.sql`](database/migrasi-face-recognition.sql) —
+  pgvector + `guest_faces` + fungsi `match_face()` (wajib untuk mode lokal).
+
+Keduanya dijalankan di SQL Editor Supabase, lihat langkah 0 di
 [Cara Menjalankan](#cara-menjalankan).
 
 ## Data Uji & Akun Dummy
@@ -305,24 +387,34 @@ Membuat akun dummy baru:
 - Bucket `event-photos` memakai URL publik; nama file memakai UUID foto sehingga
   tidak bisa ditebak. Unggahan belum divalidasi tipe/ukuran di backend.
 - Selfie tamu disimpan di bucket **privat** `guest-selfies` dan tidak pernah
-  dibaca frontend; tidak ada vektor/biometrik yang disimpan sama sekali.
+  dibaca frontend. Vektor wajah di `guest_faces` **tidak punya policy RLS
+  sama sekali** — hanya backend (service_role) yang bisa membaca/menulis;
+  frontend tidak pernah menerima atau mengirim vektor. Face-service berjalan
+  di mesin lokal, jadi embedding tidak pernah melewati layanan pihak ketiga.
 
 ## Status vs Dokumen (Skripsi v1.0 + v1.1)
 
-**Perubahan metode Desember 2026 (permintaan client):** pencocokan tidak lagi
-memakai AI/deep learning (DeepFace/ArcFace/pgvector dihapus), digantikan
-deteksi wajah klasik Haar cascade + pemilihan manual oleh tamu. Konsekuensi
-dokumen yang perlu disesuaikan: judul, tujuan, bagian metode, kata kunci, dan
-rancangan pengujian (metrik berubah menjadi akurasi pemilihan & waktu
-pemilihan tamu, bukan precision/recall embedding).
+**Metode sesuai dokumen (Desember 2026):** sistem memakai **face recognition
+(DeepFace/ArcFace) + vector similarity search (cosine similarity di pgvector)**
+lewat face-service, dijalankan pada **mode lokal**. Pemilihan manual oleh tamu
+tetap dipertahankan — sebagai jalur utama di versi daring dan sebagai cadangan
+di mode lokal.
+
+- **Mode lokal:** DeepFace + pencocokan otomatis aktif penuh (lihat
+  [Cara Kerja Pencocokan](#cara-kerja-pencocokan)); evaluasi memakai
+  precision/recall atas pasangan foto–tamu dengan ambang dari kalibrasi
+  (sesuai rancangan pengujian §9 dokumen).
+- **Mode daring (Vercel):** tanpa face-service → deteksi kotak wajah Haar
+  cascade + pemilihan manual; seluruh fitur dasar tetap berfungsi.
+- Judul proyek di README ini mengikuti judul dokumen skripsi.
 
 Sudah: seluruh halaman, alur 3 peran, lupa password lengkap, RLS, akun uji,
 QR code asli (FR-08), konfirmasi logout, hapus acara oleh pemilik, live cam
 selfie, pilihan foto oleh tamu (pengganti FR-28 — tamu bebas memilih kapan
 saja sehingga “pencocokan ulang saat daftar belakangan” tidak relevan lagi),
-dan login Google (kode siap — provider perlu diaktifkan, lihat “Aktivasi
-Login Google”).
+login Google (kode siap — provider perlu diaktifkan, lihat “Aktivasi
+Login Google”), dan face-service (encode + detect-multiple + match_face).
 
 Belum / disimulasikan: halaman Admin (W-06), endpoint
 `GET /public/events/:guestCode`, guard peran (TC-04), validasi tipe/ukuran
-file di backend.
+file di backend, kalibrasi ambang `MATCH_THRESHOLD` dengan foto uji.

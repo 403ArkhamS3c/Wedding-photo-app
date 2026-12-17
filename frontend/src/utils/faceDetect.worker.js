@@ -1,6 +1,6 @@
 /* global importScripts */
 // Web Worker deteksi wajah KLASIK — Haar cascade / Viola–Jones (2001)
-// memakai OpenCV.js, BUKAN AI: tidak ada jaringan saraf, tidak ada model
+// memakai OpenCV.js — metode konvensional: tidak ada jaringan saraf, tidak ada model
 // yang dilatih, tidak ada data yang dikirim ke pihak ketiga.
 //
 // Semua pekerjaan berat terjadi di thread terpisah dari antarmuka:

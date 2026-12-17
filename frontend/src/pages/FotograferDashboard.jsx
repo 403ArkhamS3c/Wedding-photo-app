@@ -143,7 +143,7 @@ export default function FotograferDashboard() {
       const compressed = await compressImages(Array.from(files));
 
       // Deteksi wajah memakai Haar cascade di browser (metode klasik
-      // Viola–Jones, bukan AI). Koordinat wajah dikirim sebagai JSON kecil
+      // Viola–Jones, metode klasik). Koordinat wajah dikirim sebagai JSON kecil
       // agar backend bisa membuat thumbnail crop-nya.
       setUploadStatus('Menyiapkan deteksi wajah (unduhan pertama ±10 MB)...');
       await preloadFaceDetector().catch(() => {});

@@ -1,5 +1,5 @@
 // Deteksi wajah KLASIK di browser memakai OpenCV.js (metode Viola–Jones /
-// Haar cascade, 2001) — bukan AI, bukan deep learning: tidak ada jaringan
+// Haar cascade, 2001) — metode konvensional: tidak ada jaringan
 // saraf, tidak ada model yang dilatih/diunduh, dan tidak ada data yang
 // dikirim ke pihak ketiga. Hanya dipakai saat fotografer mengunggah foto
 // agar sistem tahu koordinat wajah untuk membuat thumbnail crop kecil.
