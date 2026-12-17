@@ -231,7 +231,7 @@ export default function PemilikDashboard() {
             Kelola acara dan pantau pencocokan foto tamu
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <sakuga-button onClick={() => setShowForm(!showForm)}>
             + Buat Acara Baru
           </sakuga-button>
@@ -412,22 +412,32 @@ export default function PemilikDashboard() {
               ) : (
                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
                   {photos.map((photo) => (
-                    <div key={photo.id} className="sk-photo aspect-square">
-                      <img
-                        src={photo.url}
-                        alt="Foto Acara"
-                        className="w-full h-full object-cover"
-                      />
-                      <div className="absolute inset-0 bg-black/55 opacity-0 hover:opacity-100 transition flex items-center justify-center gap-2">
-                        <a
-                          href={photo.url}
-                          download
-                          target="_blank"
-                          rel="noreferrer"
-                          aria-label="Unduh foto"
-                          className="w-10 h-10 grid place-items-center bg-card text-ink rounded-full border-2 border-ink"
-                        >
-                          <Download size={16} />
+                    <div key={photo.id}>
+                      <div className="sk-photo aspect-square">
+                        <img
+                          src={photo.url}
+                          alt="Foto Acara"
+                          className="w-full h-full object-cover"
+                        />
+                        {/* Aksi desktop: muncul saat kursor hover */}
+                        <div className="hidden sm:flex absolute inset-0 bg-black/55 opacity-0 hover:opacity-100 transition items-center justify-center gap-2">
+                          <a
+                            href={photo.url}
+                            download
+                            target="_blank"
+                            rel="noreferrer"
+                            aria-label="Unduh foto"
+                            className="w-10 h-10 grid place-items-center bg-card text-ink rounded-full border-2 border-ink"
+                          >
+                            <Download size={16} />
+                          </a>
+                        </div>
+                      </div>
+                      {/* Aksi layar sentuh: tombol unduh selalu terlihat */}
+                      <div className="flex justify-center mt-2 sm:hidden">
+                        <a href={photo.url} download target="_blank" rel="noreferrer" className="sk-btn-ghost">
+                          <Download size={14} />
+                          <span>Unduh</span>
                         </a>
                       </div>
                     </div>

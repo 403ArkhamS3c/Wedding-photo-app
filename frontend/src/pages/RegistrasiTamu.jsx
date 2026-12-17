@@ -282,7 +282,7 @@ export default function RegistrasiTamu() {
               )}
             </div>
 
-            <div className="flex gap-2 justify-center mt-4">
+            <div className="flex flex-wrap gap-2 justify-center mt-4">
               {!camOpen ? (
                 <button type="button" onClick={openCamera} className="sk-btn-ghost">
                   <Camera size={14} />

@@ -1,8 +1,5 @@
 @import "tailwindcss";
 
-/* Mode gelap diatur lewat class .dark pada <html> (toggle di halaman Login) */
-@custom-variant dark (&:where(.dark, .dark *));
-
 /* ============================================================
    TEMA MINIMALIS — netral abu-abu, garis 1px, ruang lega,
    tanpa bayangan keras dan tanpa ornamen.
@@ -50,36 +47,6 @@
   --sk-on-pri: #ffffff;
 }
 
-html.dark {
-  color-scheme: dark;
-
-  --color-paper: #09090b;
-  --color-card: #141417;
-  --color-ink: #f4f4f5;
-  --color-dim: #a1a1aa;
-  --color-line: #2a2a2f;
-  --color-soft: #1c1c21;
-  --color-pri: #f4f4f5;
-  --color-pri-ink: #09090b;
-  --color-acc: #fb7185;
-  --color-ok: #4ade80;
-  --color-warn: #fbbf24;
-
-  --sk-card: #141417;
-  --sk-ink: #e4e4e7;
-  --sk-dim: #a1a1aa;
-  --sk-soft: #2a2a2f;
-  --sk-pri: #f4f4f5;
-  --sk-pri-ink: #09090b;
-  --sk-acc: #fb7185;
-  --sk-track: #2a2a2f;
-  --sk-btn-line: #2a2a2f;
-  --sk-alt-line: #2a2a2f;
-  --sk-tick: #f4f4f5;
-  --sk-fill: #f4f4f5;
-  --sk-on-pri: #09090b;
-}
-
 body {
   margin: 0;
   min-height: 100vh;
@@ -102,11 +69,6 @@ body {
 
   ::selection {
     background: color-mix(in srgb, var(--color-ink) 14%, transparent);
-  }
-
-  /* Mode gelap diaktifkan lewat toggle di halaman Login */
-  .dark {
-    color-scheme: dark;
   }
 }
 
@@ -179,6 +141,22 @@ sakuga-toast::part(close) {
       padding-top: 14px;
       padding-bottom: 14px;
       font-size: 15px;
+    }
+
+    /* Tombol kecil (Salin, QR, Ambil Selfie, dll.) target ketukannya
+       diperbesar agar nyaman dijempoli */
+    .sk-btn-ghost {
+      padding: 10px 14px;
+      font-size: 14px;
+    }
+
+    /* iOS otomatis memperbesar (zoom) halaman bila teks input < 16 px */
+    sakuga-input::part(input) {
+      font-size: 16px;
+    }
+
+    .sk-input {
+      font-size: 16px;
     }
   }
 

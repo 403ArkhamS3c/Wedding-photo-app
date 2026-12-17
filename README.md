@@ -23,7 +23,8 @@ Inter, satu warna aksen, plus mode terang/gelap.
 
 **Fotografer** (`/fotografer`)
 - Bergabung ke acara memakai kode fotografer
-- Mengunggah hingga 50 foto sekaligus — deteksi wajah jalan di browser,
+- Mengunggah hingga 50 foto sekaligus — deteksi wajah jalan di browser
+  lewat **Web Worker** (antarmuka tetap responsif saat unggah),
   backend membuat thumbnail crop-nya
 
 **Tamu** (tanpa akun)
@@ -47,6 +48,7 @@ Inter, satu warna aksen, plus mode terang/gelap.
 Browser fotografer (React + Vite :5173)
    │  1. kompresi foto (maks. 1920 px)
    │  2. deteksi wajah: OpenCV.js Haar cascade (klasik, bukan AI)
+   │     — dijalankan di Web Worker agar halaman tidak pernah membeku
    │  3. upload foto + koordinat wajah (JSON)
    ▼
 Backend Node.js (Express :5000 / Vercel)
@@ -86,7 +88,8 @@ wedding-photo-app/
 ├── frontend/          # React app (src/pages: 8 halaman)
 │   ├── public/cascades/       # file Haar cascade (deteksi wajah klasik)
 │   ├── public/sakuga-vfx/     # komponen kontrol custom element
-│   └── src/utils/faceDetect.js # deteksi wajah di browser (OpenCV.js)
+│   ├── src/utils/faceDetect.js # klien deteksi wajah (worker + cadangan)
+│   └── src/utils/faceDetect.worker.js # Web Worker deteksi Haar cascade
 ├── backend/           # Express: upload foto, registrasi tamu, pilihan foto
 │   ├── server.js
 │   └── buat-akun-dummy.sh    # script buat akun uji
@@ -156,7 +159,7 @@ Python, dan **tidak ada data biometrik/vektor wajah** yang disimpan.
 
 | Tahap | Siapa | Cara kerja |
 |---|---|---|
-| 1. Unggah foto | Fotografer (browser) | Foto dikompresi (maks. 1920 px, JPEG 82%), lalu **deteksi wajah klasik Haar cascade** (OpenCV.js) menghasilkan koordinat kotak wajah — semuanya di browser, tidak dikirim ke mana pun |
+| 1. Unggah foto | Fotografer (browser) | Foto dikompresi (maks. 1920 px, JPEG 82%), lalu **deteksi wajah klasik Haar cascade** (OpenCV.js) menghasilkan koordinat kotak wajah — dijalankan di **Web Worker** (thread terpisah) sehingga halaman tidak membeku; semuanya di browser, tidak dikirim ke mana pun |
 | 2. Simpan & thumbnail | Backend (Vercel) | Foto masuk bucket `event-photos`; **sharp** memotong tiap wajah menjadi thumbnail 320 px (foto tanpa wajah → thumbnail foto utuh 480 px) dan mencatatnya ke tabel `photo_faces` |
 | 3. Pilih foto | Tamu (browser) | Galeri menampilkan grid crop wajah dari seluruh foto acara; tamu **mengklik wajah miliknya** → backend menulis `photo_matches` (via `POST /api/gallery/claim` dengan token galeri) |
 | 4. Lihat hasil | Tamu | Foto terpilih tampil di bagian atas galeri, bisa diunduh, bisa dikeluarkan lagi |
@@ -172,7 +175,11 @@ dipilih tamu — tidak ada fitur yang hilang, hanya thumbnail crop-nya.
 
 **Ukuran unduhan pertama:** OpenCV.js (±10 MB) diunduh sekali saat fotografer
 mengunggah foto pertama (sudah di-cache peramban); file cascade Haar (±0,9 MB)
-diambil dari folder `public/` situs sendiri.
+diambil dari folder `public/` situs sendiri. Seluruh pemuatan dan deteksi
+berjalan di **Web Worker** (`src/utils/faceDetect.worker.js`) — tidak memakai
+thread UI, jadi tetap bisa menggulir halaman sambil deteksi berlangsung.
+Bila worker gagal (peramban lama), ada cadangan yang mendeteksi di thread UI
+dengan gambar diperkecil ke maksimum 1280 px.
 
 ## Deploy (Vercel)
 

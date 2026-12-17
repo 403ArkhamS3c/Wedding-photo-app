@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { Moon, Sun, Lock, Mail, User } from 'lucide-react';
+import { Lock, Mail, User } from 'lucide-react';
 import { useSakugaToast, readSakugaValue } from '../lib/sakuga';
 import { supabase } from '../lib/supabase';
 import { API_URL } from '../lib/api';
@@ -21,21 +21,12 @@ export default function Login() {
   const submitRef = useRef(null);
   const { ref: toastRef, show } = useSakugaToast();
 
-  // State & Logika untuk Dark Mode
-  const [isDarkMode, setIsDarkMode] = useState(
-    localStorage.getItem('theme') === 'dark' ||
-    (!('theme' in localStorage) && window.matchMedia('(prefers-color-scheme: dark)').matches)
-  );
-
+  // Aplikasi selalu mode terang — hapus sisa preferensi mode gelap lama
+  // (tersimpan di localStorage oleh versi sebelumnya).
   useEffect(() => {
-    if (isDarkMode) {
-      document.documentElement.classList.add('dark');
-      localStorage.setItem('theme', 'dark');
-    } else {
-      document.documentElement.classList.remove('dark');
-      localStorage.setItem('theme', 'light');
-    }
-  }, [isDarkMode]);
+    localStorage.removeItem('theme');
+    document.documentElement.classList.remove('dark');
+  }, []);
 
   /**
    * Membuat baris profil untuk user yang SUDAH login (punya JWT).
@@ -240,16 +231,6 @@ export default function Login() {
 
   return (
     <div className="relative min-h-screen flex items-center justify-center p-4">
-      {/* Tombol Toggle Tema (Kanan Atas) */}
-      <button
-        onClick={() => setIsDarkMode(!isDarkMode)}
-        aria-label="Ganti tema terang / gelap"
-        className="sk-btn-ghost absolute top-6 right-6 z-10 justify-center"
-        style={{ width: 46, height: 46, borderRadius: '50%', padding: 0 }}
-      >
-        {isDarkMode ? <Sun size={19} /> : <Moon size={19} />}
-      </button>
-
       {/* Card Login */}
       <div className="relative z-10 w-full max-w-md sk-card p-7 sm:p-8">
         {/* Header Logo & Judul */}

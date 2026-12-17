@@ -233,7 +233,7 @@ export default function FotograferDashboard() {
             Unggah foto acara dan pantau progres penyimpanan foto
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <sakuga-button onClick={() => setShowJoinModal(true)}>
             <span className="inline-flex items-center gap-1.5">
               <Plus size={17} strokeWidth={3} />

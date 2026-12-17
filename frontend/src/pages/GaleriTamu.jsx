@@ -234,25 +234,48 @@ export default function GaleriTamu() {
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-5">
               {claimed.map((photo) => (
-                <div key={photo.id} className="sk-photo aspect-square">
-                  <img src={photo.url} alt="Foto Saya" className="w-full h-full object-cover" />
-                  <div className="absolute inset-0 bg-black/55 opacity-0 hover:opacity-100 transition flex items-center justify-center gap-2">
+                <div key={photo.id}>
+                  <div className="sk-photo aspect-square">
+                    <img src={photo.url} alt="Foto Saya" className="w-full h-full object-cover" />
+                    {/* Aksi desktop: muncul saat kursor hover */}
+                    <div className="hidden sm:flex absolute inset-0 bg-black/55 opacity-0 hover:opacity-100 transition items-center justify-center gap-2">
+                      <a
+                        href={photo.url}
+                        download
+                        target="_blank"
+                        rel="noreferrer"
+                        aria-label="Unduh foto"
+                        className="w-11 h-11 grid place-items-center bg-card text-ink rounded-full border border-line"
+                      >
+                        <Download size={18} />
+                      </a>
+                      <button
+                        onClick={() => handleUnpick(photo.id)}
+                        aria-label="Keluarkan dari galeri saya"
+                        className="w-11 h-11 grid place-items-center bg-card text-ink rounded-full border border-line"
+                      >
+                        <X size={18} />
+                      </button>
+                    </div>
+                  </div>
+                  {/* Aksi layar sentuh: selalu terlihat (hover tidak ada di HP) */}
+                  <div className="flex justify-center gap-2 mt-2 sm:hidden">
                     <a
                       href={photo.url}
                       download
                       target="_blank"
                       rel="noreferrer"
-                      aria-label="Unduh foto"
-                      className="w-11 h-11 grid place-items-center bg-card text-ink rounded-full border border-line"
+                      className="sk-btn-ghost"
                     >
-                      <Download size={18} />
+                      <Download size={14} />
+                      <span>Unduh</span>
                     </a>
                     <button
                       onClick={() => handleUnpick(photo.id)}
-                      aria-label="Keluarkan dari galeri saya"
-                      className="w-11 h-11 grid place-items-center bg-card text-ink rounded-full border border-line"
+                      className="sk-btn-ghost sk-btn-danger"
                     >
-                      <X size={18} />
+                      <X size={14} />
+                      <span>Keluarkan</span>
                     </button>
                   </div>
                 </div>
@@ -305,7 +328,8 @@ export default function GaleriTamu() {
                         <Check size={14} strokeWidth={3} />
                       </span>
                     ) : (
-                      <span className="absolute inset-x-0 bottom-0 px-2 py-1 text-[10px] font-bold text-white bg-black/60 opacity-0 group-hover:opacity-100 transition">
+                      /* Petunjuk selalu terlihat di layar sentuh (hover tidak ada) */
+                      <span className="absolute inset-x-0 bottom-0 px-2 py-1 text-[10px] font-bold text-white bg-black/60 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition">
                         {tile.kind === 'face' ? 'Ini wajah saya' : 'Pilih foto ini'}
                       </span>
                     )}
