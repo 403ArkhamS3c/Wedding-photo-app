@@ -9,16 +9,27 @@ app = FastAPI(title="Face Recognition Service")
 MODEL = "ArcFace"
 DETECTOR = "retinaface"
 
-def check_quality(img_bgr, blur_min=100.0, bright_min=60, bright_max=200):
-    """Mengecek kualitas foto (blur dan pencahayaan)"""
+def check_quality(img_bgr, blur_min=40.0, bright_min=60, bright_max=200):
+    """Cek kualitas foto selfie sebelum ekstraksi embedding.
+
+    ambang blur_min=40 (dikalibrasi Des 2026 dari pengukuran Laplacian
+    variance): beauty-filter kamera depan ponsel ≈ 68 (diterima), foto
+    buram sungguhan ≈ 29 (ditolak). Kecerahan dicek terpisah supaya foto
+    gelap tidak salah dibilang buram.
+    """
     gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
     blur = cv2.Laplacian(gray, cv2.CV_64F).var()
     bright = gray.mean()
-    
+
     if blur < blur_min:
-        return "blurry"
-    if bright < bright_min or bright > bright_max:
-        return "too_dark"
+        return (f"Foto terlalu buram (ketajaman {blur:.0f}, minimum {blur_min:.0f}) — "
+                "coba ambil ulang dengan cahaya cukup, kamera stabil, dan lensa bersih.")
+    if bright < bright_min:
+        return (f"Foto terlalu gelap (kecerahan {bright:.0f}, minimum {bright_min:.0f}) — "
+                "tambah cahaya di wajah Anda.")
+    if bright > bright_max:
+        return (f"Foto terlalu terang (kecerahan {bright:.0f}, maksimum {bright_max:.0f}) — "
+                "hindari cahaya langsung dari belakang.")
     return None
 
 @app.get("/health")
@@ -52,16 +63,16 @@ async def encode_face(selfie: UploadFile = File(...)):
         
         # 3. Validasi jumlah wajah di foto selfie
         if len(faces) == 0:
-            raise HTTPException(status_code=400, detail="no_face")
+            raise HTTPException(status_code=400, detail="Tidak ada wajah terdeteksi — coba ambil ulang menghadap kamera.")
         if len(faces) > 1:
-            raise HTTPException(status_code=400, detail="multiple_faces")
+            raise HTTPException(status_code=400, detail="Terdeteksi lebih dari satu wajah — pastikan hanya wajah Anda yang masuk frame.")
             
         return {"embedding": faces[0]["embedding"]}
         
     except ValueError as e:
         # Menangkap error bawaan DeepFace jika wajah tidak ditemukan
         if "Face could not be detected" in str(e):
-            raise HTTPException(status_code=400, detail="no_face")
+            raise HTTPException(status_code=400, detail="Tidak ada wajah terdeteksi — coba ambil ulang menghadap kamera.")
         raise HTTPException(status_code=500, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

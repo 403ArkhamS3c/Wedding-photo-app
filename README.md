@@ -348,7 +348,7 @@ Supabase; tanpa token → `401`. Endpoint bertanda **token galeri** menerima
 | Method | Path | Fungsi |
 |---|---|---|
 | GET | `/health` | cek status service |
-| POST | `/encode` | selfie → embedding ArcFace (validasi kualitas: `blurry`, `too_dark`, `no_face`, `multiple_faces`) |
+| POST | `/encode` | selfie → embedding ArcFace (validasi kualitas: ketajaman ≥ 40, kecerahan 60–200, tepat satu wajah — pesan galat menjelaskan sebabnya) |
 | POST | `/detect-multiple` | foto acara → daftar embedding tiap wajah (confidence ≥ 0,8) |
 
 ## Tabel Database
