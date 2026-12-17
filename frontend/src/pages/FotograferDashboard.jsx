@@ -4,6 +4,7 @@ import { Upload, Plus, Users, Image as ImageIcon, CheckCircle, LogOut, RefreshCw
 import { useSakugaToast, readSakugaValue } from '../lib/sakuga';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { compressImages } from '../utils/compressImage';
+import { detectFaces, preloadFaceDetector } from '../utils/faceDetect';
 import { API_URL } from '../lib/api';
 
 const supabase = createClient(
@@ -32,7 +33,7 @@ export default function FotograferDashboard() {
   const refCodeRef = useRef(null);
   const { ref: toastRef, show } = useSakugaToast();
 
-  // Progres AI match (persentase)
+  // Progres foto diproses (persentase)
   const progressPercentage = stats.photos > 0 ? Math.round((stats.processed / stats.photos) * 100) : 0;
 
   // Fetch daftar acara yang diikuti fotografer
@@ -141,13 +142,36 @@ export default function FotograferDashboard() {
       // Kompresi dulu — backend di Vercel menolak body > 4,5 MB
       const compressed = await compressImages(Array.from(files));
 
+      // Deteksi wajah memakai Haar cascade di browser (metode klasik
+      // Viola–Jones, bukan AI). Koordinat wajah dikirim sebagai JSON kecil
+      // agar backend bisa membuat thumbnail crop-nya.
+      setUploadStatus('Menyiapkan deteksi wajah (unduhan pertama ±10 MB)...');
+      await preloadFaceDetector().catch(() => {});
+
+      const facesMeta = [];
+      let withFace = 0;
+      for (let i = 0; i < compressed.length; i++) {
+        setUploadStatus(`Mendeteksi wajah — foto ${i + 1}/${compressed.length}...`);
+        let boxes = [];
+        try {
+          boxes = await detectFaces(compressed[i]);
+        } catch {
+          boxes = []; // detektor gagal dimuat → foto tampil sebagai foto utuh
+        }
+        if (boxes.length > 0) withFace++;
+        facesMeta.push({ i, boxes });
+        // Beri jeda agar UI tidak membeku saat memproses banyak foto
+        await new Promise((r) => setTimeout(r, 0));
+      }
+
       const formData = new FormData();
       formData.append('event_id', selectedEvent.id);
       compressed.forEach((file) => {
         formData.append('photos', file);
       });
+      formData.append('faces', JSON.stringify(facesMeta));
 
-      setUploadStatus('Mengunggah dan mengirim foto ke pemrosesan AI...');
+      setUploadStatus('Mengunggah foto ke server...');
 
       const { data: { session } } = await supabase.auth.getSession();
       const response = await fetch(`${API_URL}/photos/upload`, {
@@ -158,10 +182,11 @@ export default function FotograferDashboard() {
 
       const result = await response.json();
       if (response.ok) {
-        setUploadStatus(`Berhasil! ${files.length} foto sedang diproses.`);
-        show(`${files.length} foto diterima. AI sedang bekerja!`);
+        const faceNote = withFace > 0 ? ` ${withFace} foto berisi wajah terdeteksi.` : '';
+        setUploadStatus(`Berhasil! ${files.length} foto diunggah.${faceNote}`);
+        show(`${files.length} foto diunggah. Siap ditampilkan di galeri tamu!`);
         setFiles([]);
-        setTimeout(() => setUploadStatus(''), 4000);
+        setTimeout(() => setUploadStatus(''), 5000);
         fetchEventStats(selectedEvent.id);
       } else if (response.status === 413) {
         show('Foto terlalu besar. Kirim lebih sedikit foto sekaligus (maks ±4 MB total).');
@@ -205,7 +230,7 @@ export default function FotograferDashboard() {
           <span className="sk-kicker mb-2">Fotografer</span>
           <h1 className="text-2xl md:text-3xl font-semibold">Dashboard Fotografer</h1>
           <p className="text-dim text-sm font-medium mt-1">
-            Unggah foto acara dan pantau progres pencocokan wajah
+            Unggah foto acara dan pantau progres penyimpanan foto
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -280,7 +305,7 @@ export default function FotograferDashboard() {
                 </div>
                 <div>
                   <div className="text-2xl font-semibold">{stats.guests}</div>
-                  <div className="text-xs font-bold text-dim">Tamu Mendaftar Wajah</div>
+                  <div className="text-xs font-bold text-dim">Tamu Terdaftar</div>
                 </div>
               </div>
 
@@ -298,14 +323,14 @@ export default function FotograferDashboard() {
                 <div className="flex justify-between text-xs font-semibold mb-1">
                   <span className="inline-flex items-center gap-1.5">
                     <Sparkles size={13} className="text-acc" />
-                    Progres AI Match
+                    Foto Diproses
                   </span>
                   <span className="text-acc">{progressPercentage}%</span>
                 </div>
                 <div
                   className="h-2 rounded-full bg-soft overflow-hidden"
                   role="progressbar"
-                  aria-label="Progres pencocokan wajah"
+                  aria-label="Progres foto diproses"
                   aria-valuenow={progressPercentage}
                   aria-valuemin={0}
                   aria-valuemax={100}
@@ -355,7 +380,7 @@ export default function FotograferDashboard() {
                     type="submit"
                     disabled={uploading || files.length === 0}
                   >
-                    {uploading ? 'Proses Unggah & AI Match...' : `Unggah ${files.length} Foto`}
+                    {uploading ? 'Mengunggah & Mendeteksi Wajah...' : `Unggah ${files.length} Foto`}
                   </sakuga-button>
                 </div>
               </form>

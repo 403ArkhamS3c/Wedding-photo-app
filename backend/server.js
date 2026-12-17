@@ -2,12 +2,12 @@ require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const { createClient } = require('@supabase/supabase-js');
-const axios = require('axios');
 const multer = require('multer');
-const FormData = require('form-data');
+const sharp = require('sharp');
 // waitUntil: memberi tahu Vercel agar fungsi tetap berjalan setelah respons
-// dikirim. Tanpa ini, pemrosesan latar belakang bisa dibekukan di tengah jalan.
-// Di luar Vercel paket ini tetap aman (hanya meneruskan promise-nya).
+// dikirim. Tanpa ini, penyimpanan foto & thumbnail di latar belakang bisa
+// dibekukan di tengah jalan. Di luar Vercel paket ini tetap aman
+// (hanya meneruskan promise-nya).
 const { waitUntil } = require('@vercel/functions');
 
 const app = express();
@@ -120,9 +120,12 @@ app.delete('/api/events/:id', async (req, res) => {
 });
 
 // ==========================================
-// ENDPOINT: REGISTRASI WAJAH TAMU
+// ENDPOINT: REGISTRASI TAMU
 // ==========================================
-// Daftar wajah tamu dan mengembalikan tautan pribadi[cite: 43]
+// Tamu mendaftar dengan nama + selfie. Selfie disimpan sebagai foto
+// identitas di bucket privat — TIDAK diubah menjadi vektor/biometrik dan
+// tidak dipakai untuk pencocokan otomatis. Tamu menerima tautan galeri
+// pribadi lewat access_token.
 app.post('/api/guests/register', upload.single('selfie'), async (req, res) => {
     const { guest_code, name } = req.body;
     const file = req.file;
@@ -141,18 +144,7 @@ app.post('/api/guests/register', upload.single('selfie'), async (req, res) => {
             return res.status(404).json({ error: 'Kode tamu tidak valid' });
         }
 
-        // 2. Kirim selfie ke Service Python (POST /encode) untuk ekstraksi embedding[cite: 43]
-        const formData = new FormData();
-        formData.append('selfie', file.buffer, file.originalname);
-
-        const pythonResponse = await axios.post(`${process.env.FACE_SERVICE_URL}/encode`, formData, {
-            headers: formData.getHeaders()
-        });
-
-        // Hasil dari service Python: array angka (vektor embedding wajah)[cite: 15]
-        const embedding = pythonResponse.data.embedding;
-
-        // 3. Upload file fisik ke Supabase Storage di bucket 'guest-selfies'
+        // 2. Simpan selfie ke Supabase Storage (bucket privat 'guest-selfies')
         const filePath = `${event.id}/${Date.now()}_${file.originalname}`;
         const { error: uploadError } = await supabase.storage
             .from('guest-selfies')
@@ -160,146 +152,265 @@ app.post('/api/guests/register', upload.single('selfie'), async (req, res) => {
 
         if (uploadError) throw uploadError;
 
-        // 4. Buat token akses pribadi untuk tamu membuka galerinya nanti[cite: 11]
+        // 3. Buat token akses pribadi untuk tamu membuka galerinya nanti[cite: 11]
         const access_token = Math.random().toString(36).substring(2) + Date.now().toString(36);
-        
-        // 5. Simpan data tamu ke tabel guests dan catat waktu persetujuan (consent_at)[cite: 18]
+
+        // 4. Simpan data tamu ke tabel guests dan catat waktu persetujuan (consent_at)[cite: 18]
         const { data: guest, error: guestError } = await supabase
             .from('guests')
-            .insert([{ 
-                event_id: event.id, 
-                name, 
-                access_token, 
-                consent_at: new Date().toISOString() 
+            .insert([{
+                event_id: event.id,
+                name,
+                access_token,
+                consent_at: new Date().toISOString()
             }])
             .select().single();
 
         if (guestError) throw guestError;
 
-        // 6. Simpan URL foto dan embedding vektor ke tabel guest_faces[cite: 18]
-        // pgvector PostgreSQL menerima format string array: '[0.12, 0.45, ...]'
-        const { error: faceError } = await supabase
-            .from('guest_faces')
-            .insert([{ 
-                guest_id: guest.id, 
-                selfie_path: filePath, 
-                embedding: `[${embedding}]` 
-            }]);
-
-        if (faceError) throw faceError;
-
         // Berhasil dan tautan pribadi diberikan[cite: 15]
-        res.json({ 
-            message: 'Registrasi berhasil', 
+        res.json({
+            message: 'Registrasi berhasil',
             access_token,
             gallery_url: `/gallery?token=${access_token}`
         });
 
     } catch (error) {
-        // face-service tidak terjangkau (belum dijalankan / belum di-hosting)
-        if (error.isAxiosError && !error.response) {
-            return res.status(503).json({
-                error: 'Layanan pengenalan wajah sedang tidak tersedia. Silakan coba lagi nanti.'
-            });
-        }
-        // Pesan detail dari face-service (mis. "wajah tidak terdeteksi")
-        const errMsg = error.response?.data?.detail || error.message;
-        const status = error.response?.status || 500;
-        res.status(status >= 400 && status < 600 ? status : 500).json({ error: errMsg });
+        console.error('Registrasi tamu gagal:', error.message);
+        res.status(500).json({ error: 'Registrasi gagal. Silakan coba lagi.' });
     }
 });
 
 // ==========================================
 // ENDPOINT: FOTOGRAFER MENGUNGGAH FOTO ACARA
 // ==========================================
-// Menggunakan upload.array untuk menerima banyak foto sekaligus (maksimal 50 per batch)
+// Koordinat wajah (opsional) datang dari browser fotografer — hasil deteksi
+// Haar cascade klasik di frontend/src/utils/faceDetect.js. Backend hanya
+// membuat thumbnail crop dengan sharp, tanpa AI dan tanpa face-service.
+// multer memakai upload.fields karena ada dua field: 'photos' dan 'faces'.
+const clampInt = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(Number(v) || 0)));
+
+// Satu wajah (kotak deteksi) -> thumbnail square 320 px untuk galeri tamu.
+async function cropFaceThumb(buffer, box) {
+    const meta = await sharp(buffer).metadata();
+    const iw = meta.width || 0;
+    const ih = meta.height || 0;
+    if (!iw || !ih) throw new Error('Gambar tidak valid');
+
+    const w = clampInt(box.w, 1, iw);
+    const h = clampInt(box.h, 1, ih);
+    const x = clampInt(box.x, 0, iw - w);
+    const y = clampInt(box.y, 0, ih - h);
+
+    // Kotak persegi sedikit lebih besar supaya wajah tidak terpotong,
+    // lalu di-crop agar pas dengan tile persegi di galeri.
+    const side = clampInt(Math.max(w, h) * 1.3, 1, Math.min(iw, ih));
+    const left = clampInt(x + w / 2 - side / 2, 0, iw - side);
+    const top = clampInt(y + h / 2 - side / 2, 0, ih - side);
+
+    return sharp(buffer)
+        .extract({ left, top, width: side, height: side })
+        .resize(320, 320, { fit: 'cover' })
+        .jpeg({ quality: 78 })
+        .toBuffer();
+}
+
+// Foto utuh (tanpa wajah terdeteksi) -> thumbnail 480 px.
+async function wholePhotoThumb(buffer) {
+    return sharp(buffer)
+        .resize(480, 480, { fit: 'cover', position: 'attention' })
+        .jpeg({ quality: 75 })
+        .toBuffer();
+}
+
 // requireAuth dipasang SEBELUM multer supaya unggahan tanpa JWT langsung ditolak
-app.post('/api/photos/upload', requireAuth, upload.array('photos', 50), async (req, res) => {
+app.post('/api/photos/upload', requireAuth, upload.fields([
+    { name: 'photos', maxCount: 50 },
+    { name: 'faces', maxCount: 1 },
+]), async (req, res) => {
+    const files = (req.files && req.files.photos) || [];
     const { event_id } = req.body;
     const uploader_id = req.user.id; // dari JWT, bukan dari body
-    const files = req.files;
 
     if (!files || files.length === 0) {
         return res.status(400).json({ error: 'Tidak ada foto yang diunggah' });
     }
+    if (!event_id) {
+        return res.status(400).json({ error: 'Acara belum dipilih' });
+    }
 
-    // Mengambil nilai threshold dari environment variable (.env)[cite: 40]
-    const threshold = parseFloat(process.env.MATCH_THRESHOLD || 0.6);
-    let processedCount = 0;
+    // JSON berisi koordinat wajah per foto: [{ i, boxes: [{x,y,w,h}] }]
+    let facesMeta = [];
+    try {
+        facesMeta = JSON.parse(req.body.faces || '[]');
+    } catch {
+        facesMeta = [];
+    }
 
-    // Respon segera dikembalikan agar fotografer tidak menunggu lama (opsional, pemrosesan berjalan di background)[cite: 3]
-    res.json({ message: 'Foto diterima, pemrosesan berjalan di latar belakang', total: files.length });
+    // Respon segera dikembalikan agar fotografer tidak menunggu lama;
+    // penyimpanan & pembuatan thumbnail berjalan di latar belakang.
+    res.json({ message: 'Foto diterima, sedang disimpan', total: files.length });
 
-    // Pemrosesan lanjutan dibungkus waitUntil: Vercel boleh memotong
-    // eksekusi begitu respons terkirim, kecuali pekerjaan ini dijanjikan.
+    // Dibungkus waitUntil: Vercel boleh memotong eksekusi begitu respons
+    // terkirim, kecuali pekerjaan ini dijanjikan.
     waitUntil((async () => {
-        // Loop pemrosesan setiap foto yang diunggah
-        for (const file of files) {
-            try {
-                // A. Simpan foto acara ke Supabase Storage (bucket event-photos)[cite: 39]
-                const filePath = `${event_id}/${Date.now()}_${file.originalname}`;
-                const { error: uploadError } = await supabase.storage
-                    .from('event-photos')
-                    .upload(filePath, file.buffer, { contentType: file.mimetype });
-
-                if (uploadError) continue; // Lewati jika gagal unggah
-
-                // B. Catat baris di tabel photos dengan status processed = false[cite: 44]
-                const { data: photoRec, error: photoError } = await supabase
-                    .from('photos')
-                    .insert([{ event_id, uploaded_by: uploader_id, photo_path: filePath, processed: false }])
-                    .select().single();
-
-                if (photoError) continue;
-
-                // C. Kirim foto ke Service Python untuk deteksi multi-wajah[cite: 15, 44]
-                const formData = new FormData();
-                formData.append('foto', file.buffer, file.originalname);
-
-                const pythonResponse = await axios.post(`${process.env.FACE_SERVICE_URL}/detect-multiple`, formData, {
-                    headers: formData.getHeaders()
-                });
-
-                const embeddings = pythonResponse.data.embeddings || [];
-
-                // D. Jika ada wajah, cocokkan tiap wajah menggunakan query pgvector[cite: 14]
-                for (const embedding of embeddings) {
-                    // Panggil fungsi RPC match_face yang baru saja kita buat di Supabase
-                    const { data: matches, error: matchError } = await supabase.rpc('match_face', {
-                        query_embedding: `[${embedding}]`,
-                        match_event_id: event_id,
-                        match_threshold: threshold
-                    });
-
-                    if (matchError || !matches || matches.length === 0) continue;
-
-                    // E. Simpan hasil yang melampaui threshold ke photo_matches[cite: 14, 45]
-                    for (const match of matches) {
-                        await supabase
-                            .from('photo_matches')
-                            .insert([{ 
-                                photo_id: photoRec.id, 
-                                guest_id: match.guest_id, 
-                                similarity: match.similarity 
-                            }])
-                            // Abaikan jika terjadi duplikasi (unique constraint)[cite: 19]
-                            .catch(err => console.log('Duplikasi match diabaikan:', err.message));
-                    }
-                }
-
-                // F. Tandai foto selesai diproses[cite: 15, 45]
-                await supabase
-                    .from('photos')
-                    .update({ processed: true })
-                    .eq('id', photoRec.id);
-
-                processedCount++;
-            } catch (error) {
-                console.error(`Gagal memproses foto ${file.originalname}:`, error.message);
+        try {
+            // 1. Simpan semua foto ke Storage (paralel per kumpulan kecil)
+            const saved = new Array(files.length);
+            const CHUNK = 8;
+            for (let start = 0; start < files.length; start += CHUNK) {
+                await Promise.all(files.slice(start, start + CHUNK).map(async (file, k) => {
+                    const i = start + k;
+                    const filePath = `${event_id}/${Date.now()}_${i}_${file.originalname}`;
+                    const { error } = await supabase.storage
+                        .from('event-photos')
+                        .upload(filePath, file.buffer, { contentType: file.mimetype });
+                    if (!error) saved[i] = { i, filePath, file };
+                }));
             }
+            const uploaded = saved.filter(Boolean);
+            if (uploaded.length === 0) {
+                console.error('Semua unggahan foto ke Storage gagal.');
+                return;
+            }
+
+            // 2. Catat semua foto sekaligus di tabel photos (belum selesai)
+            const { data: photoRows, error: insertError } = await supabase
+                .from('photos')
+                .insert(uploaded.map((s) => ({
+                    event_id,
+                    uploaded_by: uploader_id,
+                    photo_path: s.filePath,
+                    processed: false,
+                })))
+                .select('id, photo_path');
+
+            if (insertError) {
+                console.error('Gagal mencatat foto:', insertError.message);
+                return;
+            }
+            const idByPath = {};
+            photoRows.forEach((r) => { idByPath[r.photo_path] = r.id; });
+
+            // 3. Buat thumbnail: crop wajah bila ada, foto utuh bila tidak
+            const faceRows = [];
+            const doneIds = [];
+            for (const s of uploaded) {
+                const photoId = idByPath[s.filePath];
+                if (!photoId) continue;
+                doneIds.push(photoId);
+
+                const meta = facesMeta.find((m) => m && m.i === s.i);
+                const boxes = meta && Array.isArray(meta.boxes) ? meta.boxes : [];
+                try {
+                    if (boxes.length > 0) {
+                        for (let k = 0; k < boxes.length; k++) {
+                            const thumbPath = `${event_id}/${photoId}_f${k}.jpg`;
+                            const thumb = await cropFaceThumb(s.file.buffer, boxes[k]);
+                            const { error } = await supabase.storage.from('event-photos')
+                                .upload(thumbPath, thumb, { contentType: 'image/jpeg' });
+                            if (!error) faceRows.push({ photo_id: photoId, image_path: thumbPath, kind: 'face' });
+                        }
+                    } else {
+                        const thumbPath = `${event_id}/${photoId}_f0.jpg`;
+                        const thumb = await wholePhotoThumb(s.file.buffer);
+                        const { error } = await supabase.storage.from('event-photos')
+                            .upload(thumbPath, thumb, { contentType: 'image/jpeg' });
+                        if (!error) faceRows.push({ photo_id: photoId, image_path: thumbPath, kind: 'photo' });
+                    }
+                } catch (err) {
+                    console.error(`Gagal membuat thumbnail ${s.file.originalname}:`, err.message);
+                }
+            }
+
+            // 4. Simpan daftar thumbnail di tabel photo_faces.
+            //    Bila tabel belum ada, jalankan database/migrasi-tanpa-ai.sql
+            //    di SQL Editor Supabase (foto tetap tersimpan; galeri tamu
+            //    otomatis memakai foto utuh sebagai cadangan).
+            if (faceRows.length > 0) {
+                const { error: faceError } = await supabase.from('photo_faces').insert(faceRows);
+                if (faceError) {
+                    console.error('photo_faces gagal disimpan — jalankan database/migrasi-tanpa-ai.sql di SQL Editor Supabase:', faceError.message);
+                }
+            }
+
+            // 5. Tandai foto selesai diproses
+            if (doneIds.length > 0) {
+                await supabase.from('photos').update({ processed: true }).in('id', doneIds);
+            }
+            console.log(`Batch selesai: ${uploaded.length}/${files.length} foto, ${faceRows.length} thumbnail.`);
+        } catch (error) {
+            console.error('Gagal memproses batch unggahan:', error.message);
         }
-        console.log(`Pemrosesan batch selesai: ${processedCount}/${files.length} berhasil diproses.`);
     })());
+});
+
+// ==========================================
+// ENDPOINT: TAMU MEMILIH / MENGGELUARKAN FOTO
+// ==========================================
+// Pencocokan sepenuhnya dipilih oleh tamu sendiri (tanpa AI): tamu mengklik
+// crop wajahnya di galeri, lalu baris masuk ke photo_matches. Autentikasi
+// memakai access_token galeri (bukan JWT) karena tamu tidak punya akun.
+async function guestFromToken(token) {
+    if (!token) return null;
+    const { data } = await supabase
+        .from('guests')
+        .select('id, event_id')
+        .eq('access_token', token)
+        .maybeSingle();
+    return data || null;
+}
+
+async function photoInGuestEvent(photoId, guest) {
+    if (!photoId) return null;
+    const { data } = await supabase
+        .from('photos')
+        .select('id, event_id')
+        .eq('id', photoId)
+        .maybeSingle();
+    if (!data || data.event_id !== guest.event_id) return null;
+    return data;
+}
+
+// Pilih foto → tampil di galeri tamu
+app.post('/api/gallery/claim', async (req, res) => {
+    const { token, photo_id } = req.body || {};
+    const guest = await guestFromToken(token);
+    if (!guest) return res.status(401).json({ error: 'Tautan galeri tidak valid.' });
+
+    const photo = await photoInGuestEvent(photo_id, guest);
+    if (!photo) return res.status(404).json({ error: 'Foto tidak ditemukan.' });
+
+    const { error } = await supabase
+        .from('photo_matches')
+        .insert([{ photo_id: photo.id, guest_id: guest.id, similarity: 1 }]);
+    // 23505 = sudah dipilih sebelumnya (unique photo_id + guest_id) → bukan galat
+    if (error && error.code !== '23505') {
+        return res.status(500).json({ error: 'Gagal menyimpan pilihan foto.' });
+    }
+    res.json({ message: 'Foto ditambahkan ke galeri Anda.' });
+});
+
+// Keluarkan foto dari galeri tamu (pilihan bisa dibatalkan)
+app.delete('/api/gallery/claim', async (req, res) => {
+    const { token, photo_id } = req.body || {};
+    const guest = await guestFromToken(token);
+    if (!guest) return res.status(401).json({ error: 'Tautan galeri tidak valid.' });
+
+    const photo = await photoInGuestEvent(photo_id, guest);
+    if (!photo) return res.status(404).json({ error: 'Foto tidak ditemukan.' });
+
+    const { data, error } = await supabase
+        .from('photo_matches')
+        .delete()
+        .eq('photo_id', photo.id)
+        .eq('guest_id', guest.id)
+        .select('id');
+    if (error) return res.status(500).json({ error: 'Gagal mengeluarkan foto.' });
+    if (!data || data.length === 0) {
+        return res.status(404).json({ error: 'Foto belum ada di galeri Anda.' });
+    }
+    res.json({ message: 'Foto dikeluarkan dari galeri Anda.' });
 });
 
 // ==========================================

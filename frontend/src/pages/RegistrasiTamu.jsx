@@ -120,7 +120,7 @@ export default function RegistrasiTamu() {
     const name = readSakugaValue(nameRef).trim();
 
     if (!consent) {
-      setErrorMsg('Anda harus menyetujui penggunaan data wajah.');
+      setErrorMsg('Anda harus menyetujui penyimpanan foto selfie Anda.');
       show('Centang persetujuan dulu ya!');
       return;
     }
@@ -152,16 +152,9 @@ export default function RegistrasiTamu() {
 
       if (response.ok) {
         setSuccessData(result);
-        show('Wajah terdaftar! Selamat datang.');
+        show('Pendaftaran berhasil! Selamat datang.');
       } else {
-        // Menerjemahkan pesan galat dari Service Python
-        let msg = result.error;
-        if (msg === 'blurry') msg = 'Selfie terlalu buram. Pastikan kamera stabil dan fokus.';
-        else if (msg === 'too_dark') msg = 'Pencahayaan foto terlalu gelap/terang.';
-        else if (msg === 'no_face') msg = 'Wajah tidak terdeteksi. Pastikan wajah menghadap lurus.';
-        else if (msg === 'multiple_faces') msg = 'Terdeteksi lebih dari 1 wajah. Harap selfie sendiri.';
-
-        setErrorMsg(msg || 'Registrasi gagal. Silakan coba lagi.');
+        setErrorMsg(result.error || 'Registrasi gagal. Silakan coba lagi.');
       }
     } catch (err) {
       setErrorMsg('Kesalahan koneksi server: ' + err.message);
@@ -176,7 +169,7 @@ export default function RegistrasiTamu() {
       <div className="relative min-h-screen flex items-center justify-center p-4 overflow-hidden">
 
         <div className="relative z-10 bg-card max-w-md w-full p-7 sm:p-8 sk-card text-center space-y-5">
-          <span className="sk-kicker justify-center">Wajah Terdaftar</span>
+          <span className="sk-kicker justify-center">Pendaftaran Berhasil</span>
           <div
             className="w-16 h-16 mx-auto grid place-items-center rounded-full bg-ok/10 text-ok border border-line"
           >
@@ -185,7 +178,8 @@ export default function RegistrasiTamu() {
           <div>
             <h2 className="text-2xl font-semibold">Pendaftaran Berhasil!</h2>
             <p className="text-sm text-dim mt-2 font-medium leading-relaxed">
-              Data wajah Anda telah terdaftar. Anda dapat membuka galeri foto pribadi kapan saja.
+              Data pendaftaran Anda tersimpan. Buka galeri pribadi untuk memilih
+              foto-foto Anda kapan saja.
             </p>
           </div>
 
@@ -219,7 +213,7 @@ export default function RegistrasiTamu() {
       <div className="relative z-10 bg-card max-w-md w-full p-6 sm:p-8 sk-card space-y-5">
         <div className="text-center">
           <span className="sk-kicker justify-center mb-3">Registrasi Tamu</span>
-          <h2 className="text-2xl font-semibold">Daftarkan Wajah Anda</h2>
+          <h2 className="text-2xl font-semibold">Daftarkan Diri Anda</h2>
           <p className="text-sm text-dim mt-1.5 font-medium">
             Acara:{' '}
             <span className="text-acc font-semibold">{eventInfo.name}</span>{' '}
@@ -333,13 +327,13 @@ export default function RegistrasiTamu() {
             <ShieldCheck size={18} className="shrink-0 text-pri mt-0.5" />
             <div className="flex-1">
               <sakuga-checkbox ref={consentRef} name="consent">
-                Saya menyetujui penggunaan data biometrik wajah saya khusus untuk proses pencocokan foto pada acara pernikahan ini.
+                Saya menyetujui penyimpanan foto selfie saya untuk keperluan identifikasi tamu pada acara pernikahan ini.
               </sakuga-checkbox>
             </div>
           </div>
 
           <sakuga-button ref={submitRef} type="submit" disabled={loading} className="sk-btn-full">
-            {loading ? 'Memvalidasi AI...' : 'Daftar Wajah'}
+            {loading ? 'Mendaftarkan...' : 'Daftar Sekarang'}
           </sakuga-button>
         </form>
       </div>
