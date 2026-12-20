@@ -22,29 +22,11 @@
   --color-warn: #b45309;
 }
 
-/* Gaya dasar custom element <sakuga-*> — salinan dari core-nya,
-   diarahkan ke palet netral di atas. */
+/* ============================================================
+   DASAR — warna, tipografi, latar halaman
+   ============================================================ */
 :root {
   color-scheme: light;
-
-  --sk-card: #ffffff;
-  --sk-ink: #18181b;
-  --sk-dim: #71717a;
-  --sk-soft: #e4e4e7;
-  --sk-pri: #18181b;
-  --sk-pri-ink: #ffffff;
-  --sk-acc: #e11d48;
-  --sk-track: #e4e4e7;
-  --sk-r: 10px;
-  --sk-bw: 1px;
-  --sk-sh: none; /* tanpa bayangan keras */
-  --sk-btn-sh: none;
-  --sk-btn-line: #e4e4e7;
-  --sk-alt-sh: none;
-  --sk-alt-line: #e4e4e7;
-  --sk-tick: #18181b;
-  --sk-fill: #18181b;
-  --sk-on-pri: #ffffff;
 }
 
 body {
@@ -73,42 +55,82 @@ body {
 }
 
 /* ============================================================
-   ELEMEN KONTROL — lebar penuh & font halaman
-   ============================================================ */
-sakuga-input {
-  display: block !important; /* :host dari komponen memakai inline-block */
-  width: 100%;
-  --sk-input-width: 100%;
-}
-
-sakuga-input::part(input),
-sakuga-checkbox::part(label),
-sakuga-toast::part(toast) {
-  font-family: var(--font-sans);
-}
-
-sakuga-button::part(button) {
-  font-family: inherit;
-}
-
-sakuga-toast {
-  z-index: 100;
-  /* Host-nya selalu berukuran 236×56 px di pojok kanan bawah meski pesan
-     tidak tampil — tanpa ini ia menelan tap (di mobile, tombol full-width
-     di bawah layar berada di baliknya). Pesan tetap terlihat, hanya tidak
-     menangkap klik. */
-  pointer-events: none;
-}
-
-sakuga-toast::part(close) {
-  /* Tombol ✕ tetap bisa diklik saat toast tampil */
-  pointer-events: auto;
-}
-
-/* ============================================================
    KELAS TEMA — dipakai bersama utility Tailwind
    ============================================================ */
 @layer components {
+  /* Tombol utama (pengganti <sakuga-button>; murni HTML + CSS) */
+  .sk-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 11px 18px;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    background: var(--color-pri);
+    color: var(--color-pri-ink);
+    font-family: inherit;
+    font-size: 14.5px;
+    font-weight: 500;
+    line-height: 1.3;
+    text-align: center;
+    cursor: pointer;
+    transition:
+      background 0.15s ease,
+      border-color 0.15s ease,
+      opacity 0.15s ease;
+  }
+
+  .sk-btn:hover {
+    background: #27272a;
+  }
+
+  .sk-btn:active {
+    background: #000000;
+  }
+
+  .sk-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  /* Tombol sekunder: putih, garis tipis */
+  .sk-btn-secondary {
+    background: var(--color-card);
+    color: var(--color-ink);
+    border-color: var(--color-line);
+  }
+
+  .sk-btn-secondary:hover {
+    background: var(--color-soft);
+  }
+
+  .sk-btn-secondary:active {
+    background: var(--color-line);
+  }
+
+  /* Slot branding: logo + nama aplikasi (lihat components/Brand.jsx) */
+  .sk-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    vertical-align: middle;
+  }
+
+  .sk-brand-logo {
+    width: 28px;
+    height: 28px;
+    object-fit: contain;
+    border-radius: 7px;
+  }
+
+  .sk-brand-name {
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--color-ink);
+  }
+
   /* Panel utama: putih, garis 1px tipis, bayangan sangat halus */
   .sk-card {
     background: var(--color-card);
@@ -124,20 +146,16 @@ sakuga-toast::part(close) {
     border-radius: 10px;
   }
 
-  /* <sakuga-button> yang memenuhi lebar form */
+  /* Tombol yang memenuhi lebar form */
   .sk-btn-full {
     display: block;
-    width: 100%;
-  }
-
-  .sk-btn-full::part(button) {
     width: 100%;
     text-align: center;
   }
 
   /* Target tap lebih tinggi di layar sentuh (±54 px) */
   @media (max-width: 640px) {
-    .sk-btn-full::part(button) {
+    .sk-btn-full {
       padding-top: 14px;
       padding-bottom: 14px;
       font-size: 15px;
@@ -151,10 +169,6 @@ sakuga-toast::part(close) {
     }
 
     /* iOS otomatis memperbesar (zoom) halaman bila teks input < 16 px */
-    sakuga-input::part(input) {
-      font-size: 16px;
-    }
-
     .sk-input {
       font-size: 16px;
     }
@@ -345,14 +359,6 @@ sakuga-toast::part(close) {
     z-index: 2;
   }
 
-  .sk-photo img {
-    transition: transform 0.3s ease;
-  }
-
-  .sk-photo:hover img {
-    transform: scale(1.03);
-  }
-
   /* Item daftar acara di sidebar */
   .sk-item {
     width: 100%;
@@ -431,6 +437,55 @@ sakuga-toast::part(close) {
   .sk-link:hover {
     text-decoration-color: var(--color-acc);
     color: var(--color-acc);
+  }
+
+  /* Toast pesan (pengganti <sakuga-toast>; murni HTML, tanpa kanvas) */
+  .sk-toast {
+    position: fixed;
+    right: 24px;
+    bottom: 24px;
+    z-index: 100;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    max-width: min(360px, calc(100vw - 32px));
+    padding: 12px 14px;
+    background: var(--color-card);
+    color: var(--color-ink);
+    border: 1px solid var(--color-line);
+    border-radius: 10px;
+    box-shadow: 0 10px 28px -14px rgb(0 0 0 / 0.4);
+    font-size: 13.5px;
+    font-weight: 500;
+    line-height: 1.45;
+  }
+
+  @media (max-width: 640px) {
+    .sk-toast {
+      left: 16px;
+      right: 16px;
+      bottom: 16px;
+      max-width: none;
+    }
+  }
+
+  .sk-toast-text {
+    flex: 1;
+  }
+
+  .sk-toast-close {
+    flex: none;
+    border: 0;
+    background: none;
+    padding: 0 2px;
+    color: var(--color-dim);
+    font-size: 14px;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .sk-toast-close:hover {
+    color: var(--color-ink);
   }
 
   /* Halaman pemuatan */

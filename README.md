@@ -36,6 +36,18 @@ tersedia sebagai jalur utama dan cadangan. Lihat
 
 **Lainnya**
 - Login / registrasi akun pemilik & fotografer (`/`), termasuk **masuk/daftar via Google**
+- **Sesi & peran dijaga di rute**: belum login → halaman masuk; pindah peran
+  (Fotografer ↔ Pemilik) langsung diarahkan ke dashboard yang sesuai, identitas
+  diambil dari sesi Supabase yang hidup (bukan cache lokal)
+- **Penyegaran data otomatis**: galeri tamu & dashboard pemilik memperbarui
+  diri saat tab aktif kembali dan tiap 30 detik, sehingga foto unggahan
+  fotografer langsung tampil tanpa memuat ulang halaman
+- **Slot branding** logo + nama aplikasi di header semua halaman — diatur lewat
+  `VITE_APP_NAME` / `VITE_APP_LOGO` (lihat `frontend/.env.example`); bila file
+  logo belum ada, nama aplikasi tetap tampil
+- **Kontrol UI murni HTML + CSS** (tombol, input, checkbox, toast) tanpa skrip
+  pihak ketiga maupun animasi dekoratif — tidak ada beban jalan di latar
+  belakang saat diklik atau diketik
 - Konfirmasi sebelum **keluar** (logout) di kedua dashboard
 - Pemilik dapat **menghapus acara** beserta seluruh datanya (dengan konfirmasi)
 - **QR undangan tamu** — menampilkan & mengunduh PNG QR ke halaman registrasi
@@ -96,7 +108,8 @@ pemilihan manual oleh tamu. Lihat bagian [Deploy (Vercel)](#deploy-vercel).
 wedding-photo-app/
 ├── frontend/          # React app (src/pages: 8 halaman)
 │   ├── public/cascades/       # file Haar cascade (deteksi kotak wajah)
-│   ├── public/sakuga-vfx/     # komponen kontrol custom element
+│   ├── src/components/        # Brand (slot logo+nama), Field, Toast, RequireRole (guard rute)
+│   ├── src/lib/auth.js        # sumber kebenaran sesi/peran (login konsisten)
 │   ├── src/utils/faceDetect.js # klien deteksi wajah (worker + cadangan)
 │   └── src/utils/faceDetect.worker.js # Web Worker deteksi Haar cascade
 ├── backend/           # Express: upload foto, registrasi tamu, pilihan foto
@@ -137,11 +150,14 @@ Buka **Supabase Dashboard → project → SQL Editor** dan **Run** dua file ini
 
 Salin nilai ke file `.env` masing-masing folder (file ini di-ignore git):
 
-`frontend/.env`
+`frontend/.env` (contoh lengkap ada di `frontend/.env.example`)
 ```
 VITE_SUPABASE_URL=...
 VITE_SUPABASE_ANON_KEY=...
 VITE_API_URL=http://localhost:5000/api
+# Opsional — slot branding di header (default: "Wedding Photo" & /logo.svg)
+VITE_APP_NAME=Wedding Photo
+# VITE_APP_LOGO=/logo.svg
 ```
 
 `backend/.env`
@@ -319,8 +335,8 @@ Catatan:
 | `/` | Login | tab pemilik / fotografer, link lupa password |
 | `/lupa-password` | LupaPassword | kirim tautan reset (pesan generik) |
 | `/reset-password` | ResetPassword | form sandi baru, 8+ karakter & harus sama |
-| `/pemilik` | PemilikDashboard | dashboard pemilik acara |
-| `/fotografer` | FotograferDashboard | gabung acara + unggah foto |
+| `/pemilik` | PemilikDashboard | dashboard pemilik acara — dijaga sesi + peran |
+| `/fotografer` | FotograferDashboard | gabung acara + unggah foto — dijaga sesi + peran |
 | `/tamu/:guestCode` | RegistrasiTamu | registrasi tamu + selfie |
 | `/gallery?token=...` | GaleriTamu | galeri privat tamu (pilih & lihat foto) |
 

@@ -1,7 +1,10 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { Lock, Mail, User } from 'lucide-react';
-import { useSakugaToast, readSakugaValue } from '../lib/sakuga';
+import { useToast, readSakugaValue } from '../lib/controls';
+import Toast from '../components/Toast';
+import Field from '../components/Field';
+import Brand from '../components/Brand';
 import { supabase } from '../lib/supabase';
 import { API_URL } from '../lib/api';
 
@@ -14,12 +17,12 @@ export default function Login() {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  // Ref elemen sakuga: nilai dibaca saat submit
+  // Ref input: nilai dibaca saat submit
   const nameRef = useRef(null);
   const emailRef = useRef(null);
   const passwordRef = useRef(null);
   const submitRef = useRef(null);
-  const { ref: toastRef, show } = useSakugaToast();
+  const { ref: toastRef, show } = useToast();
 
   // Aplikasi selalu mode terang — hapus sisa preferensi mode gelap lama
   // (tersimpan di localStorage oleh versi sebelumnya).
@@ -98,8 +101,7 @@ export default function Login() {
           localStorage.setItem('user', JSON.stringify({ ...session.user, role: profile.role }));
           show('Berhasil masuk dengan Google!');
           if (profile.role === 'fotografer') navigate('/fotografer');
-          else if (profile.role === 'admin') navigate('/admin');
-          else navigate('/pemilik');
+          else navigate('/pemilik'); // pemilik_acara & admin (belum ada halaman /admin)
         } catch (err) {
           if (active) setErrorMsg(err.message || 'Gagal menyiapkan profil.');
         }
@@ -160,6 +162,14 @@ export default function Login() {
     setErrorMsg('');
 
     try {
+      // Pindah akun/peran: bila masih ada sesi akun berbeda di peramban,
+      // tutup dulu supaya data akun lama tidak terbaca dashboard berikutnya.
+      const { data: beforeSwitch } = await supabase.auth.getSession();
+      const prevEmail = beforeSwitch?.session?.user?.email;
+      if (prevEmail && prevEmail.toLowerCase() !== email.toLowerCase()) {
+        await supabase.auth.signOut();
+      }
+
       if (isRegister) {
         // Simpan peran & nama di metadata user supaya tersedia saat login
         // pertama nanti (saat profil benar-benar dibuat).
@@ -210,9 +220,8 @@ export default function Login() {
 
         localStorage.setItem('user', JSON.stringify({ ...authData.user, role: profile.role }));
 
-        if (profile.role === 'pemilik_acara') navigate('/pemilik');
-        else if (profile.role === 'fotografer') navigate('/fotografer');
-        else if (profile.role === 'admin') navigate('/admin');
+        if (profile.role === 'fotografer') navigate('/fotografer');
+        else navigate('/pemilik'); // pemilik_acara & admin (belum ada halaman /admin)
       }
     } catch (err) {
       const raw = err.message || 'Terjadi kesalahan';
@@ -235,7 +244,9 @@ export default function Login() {
       <div className="relative z-10 w-full max-w-md sk-card p-7 sm:p-8">
         {/* Header Logo & Judul */}
         <div className="text-center mb-7">
-          <span className="sk-kicker justify-center mb-4">Wedding Photo</span>
+          <div className="mb-4">
+            <Brand />
+          </div>
           <div className="w-12 h-12 mx-auto mb-4 grid place-items-center rounded-xl bg-pri text-pri-ink">
             <User size={22} strokeWidth={2} />
           </div>
@@ -287,11 +298,10 @@ export default function Login() {
               <div className="sk-field-label">
                 <User size={14} /> Nama Lengkap
               </div>
-              <sakuga-input
+              <Field
                 ref={nameRef}
                 type="text"
                 name="fullname"
-                label="Nama lengkap"
                 placeholder="Nama lengkap"
                 autoComplete="name"
               />
@@ -303,11 +313,10 @@ export default function Login() {
             <div className="sk-field-label">
               <Mail size={14} /> Email
             </div>
-            <sakuga-input
+            <Field
               ref={emailRef}
               type="email"
               name="email"
-              label="Email"
               placeholder="nama@email.com"
               autoComplete="email"
             />
@@ -318,25 +327,24 @@ export default function Login() {
             <div className="sk-field-label">
               <Lock size={14} /> Kata Sandi
             </div>
-            <sakuga-input
+            <Field
               ref={passwordRef}
               type="password"
               name="password"
-              label="Kata sandi"
               placeholder="Kata sandi"
               autoComplete={isRegister ? 'new-password' : 'current-password'}
             />
           </div>
 
           {/* Tombol Utama */}
-          <sakuga-button
+          <button
             ref={submitRef}
             type="submit"
             disabled={loading}
-            className="sk-btn-full mt-2"
+            className="sk-btn sk-btn-full mt-2"
           >
             {loading ? 'Memproses...' : isRegister ? 'Buat Akun' : 'Masuk Sekarang'}
-          </sakuga-button>
+          </button>
         </form>
 
         {/* Masuk / daftar via Google */}
@@ -387,11 +395,8 @@ export default function Login() {
         </div>
       </div>
 
-      {/* Toast ala sakuga untuk pesan sukses */}
-      <sakuga-toast
-        ref={toastRef}
-        style={{ position: 'fixed', right: 24, bottom: 24 }}
-      />
+      {/* Toast pesan sukses */}
+      <Toast ref={toastRef} />
     </div>
   );
 }

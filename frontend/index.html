@@ -16,15 +16,11 @@
     />
 
     <!--
-      Komponen kontrol custom element (sakuga-vfx, MIT — https://github.com/finktheartist/sakuga-vfx).
-      Satu file biasa per komponen, tanpa dependensi, hanya dipakai sebagai kontrol
-      (tombol, input, checkbox, toast) — sudah distyle ulang ke tampilan minimalis.
-      Dimuat sebelum React supaya elemen sudah terdaftar saat render pertama.
+      Kontrol UI memakai elemen HTML biasa bergaya CSS (lihat src/index.css
+      dan src/components/). Tidak ada skrip pihak ketiga untuk tombol/input/
+      toast — sebelumnya sakuga-vfx memuat kanvas partikel yang berjalan pada
+      setiap klik dan ketikan.
     -->
-    <script src="/sakuga-vfx/button.js"></script>
-    <script src="/sakuga-vfx/input.js"></script>
-    <script src="/sakuga-vfx/checkbox.js"></script>
-    <script src="/sakuga-vfx/toast.js"></script>
   </head>
   <body>
     <div id="root"></div>

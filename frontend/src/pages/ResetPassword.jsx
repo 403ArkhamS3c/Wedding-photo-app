@@ -1,7 +1,10 @@
 import { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { KeyRound, Lock, ShieldCheck, CheckCircle2 } from 'lucide-react';
-import { useSakugaToast, readSakugaValue } from '../lib/sakuga';
+import { useToast, readSakugaValue } from '../lib/controls';
+import Toast from '../components/Toast';
+import Field from '../components/Field';
+import Brand from '../components/Brand';
 import { supabase } from '../lib/supabase';
 
 /**
@@ -20,7 +23,7 @@ export default function ResetPassword() {
 
   const sandiRef = useRef(null);
   const ulangRef = useRef(null);
-  const { ref: toastRef, show } = useSakugaToast();
+  const { ref: toastRef, show } = useToast();
 
   // Deteksi sesi pemulihan dari Supabase Auth (TC-38/TC-39/TC-43/TC-44)
   useEffect(() => {
@@ -110,7 +113,7 @@ export default function ResetPassword() {
           </div>
         </div>
 
-        <sakuga-toast ref={toastRef} style={{ position: 'fixed', right: 24, bottom: 24 }} />
+        <Toast ref={toastRef} />
       </div>
     );
   }
@@ -119,6 +122,10 @@ export default function ResetPassword() {
     <div className="relative min-h-screen flex items-center justify-center p-4 overflow-hidden">
 
       <div className="relative z-10 w-full max-w-md sk-card p-7 sm:p-8 space-y-5">
+        <div className="flex justify-center">
+          <Brand />
+        </div>
+
         <div>
           <span className="sk-kicker mb-2">Langkah 2 dari 2</span>
           <h2 className="text-2xl font-semibold">Atur Password Baru</h2>
@@ -155,11 +162,10 @@ export default function ResetPassword() {
                 <div className="sk-field-label">
                   <Lock size={14} /> Password Baru
                 </div>
-                <sakuga-input
+                <Field
                   ref={sandiRef}
                   type="password"
                   name="new-password"
-                  label="Password baru"
                   placeholder="Minimal 8 karakter"
                   autoComplete="new-password"
                 />
@@ -169,11 +175,10 @@ export default function ResetPassword() {
                 <div className="sk-field-label">
                   <ShieldCheck size={14} /> Ulangi Password
                 </div>
-                <sakuga-input
+                <Field
                   ref={ulangRef}
                   type="password"
                   name="confirm-password"
-                  label="Ulangi password"
                   placeholder="Ketik ulang password baru"
                   autoComplete="new-password"
                 />
@@ -182,9 +187,9 @@ export default function ResetPassword() {
                 </p>
               </div>
 
-              <sakuga-button type="submit" disabled={loading} className="sk-btn-full">
+              <button type="submit" disabled={loading} className="sk-btn sk-btn-full">
                 {loading ? 'Menyimpan...' : 'Simpan Password Baru'}
-              </sakuga-button>
+              </button>
             </form>
           </>
         )}
@@ -196,7 +201,7 @@ export default function ResetPassword() {
         </div>
       </div>
 
-      <sakuga-toast ref={toastRef} style={{ position: 'fixed', right: 24, bottom: 24 }} />
+      <Toast ref={toastRef} />
     </div>
   );
 }

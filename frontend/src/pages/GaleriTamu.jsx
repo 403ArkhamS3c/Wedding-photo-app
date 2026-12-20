@@ -1,8 +1,10 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { createClient } from '@supabase/supabase-js';
 import { Download, ImageIcon, Info, Trash2, Check, X } from 'lucide-react';
-import { useSakugaToast } from '../lib/sakuga';
+import { useToast } from '../lib/controls';
+import Toast from '../components/Toast';
+import Brand from '../components/Brand';
 import { API_URL } from '../lib/api';
 
 const supabase = createClient(
@@ -28,87 +30,117 @@ export default function GaleriTamu() {
   const [photoUrls, setPhotoUrls] = useState({}); // photo_id -> URL foto utuh
   const [busyId, setBusyId] = useState(null);
 
-  const { ref: toastRef, show } = useSakugaToast();
+  const { ref: toastRef, show } = useToast();
 
-  const fetchGallery = async () => {
-    setLoading(true);
+  // Cegah dua pemeriksaan berjalan bersamaan (muat awal + penyegaran otomatis)
+  const inFlight = useRef(false);
 
-    // 1. Ambil data tamu berdasarkan token unik
-    const { data: guestData, error: guestErr } = await supabase
-      .from('guests')
-      .select('id, name, event_id, events(name)')
-      .eq('access_token', token)
-      .single();
+  // quiet=true → penyegaran latar belakang: tanpa layar "Menyiapkan galeri"
+  // dan tanpa mengubah halaman bila sekali jalan gagal (lihat catatan di bawah)
+  const fetchGallery = async (quiet = false) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    if (!quiet) setLoading(true);
 
-    if (guestErr || !guestData) {
-      setInvalid(true);
-      setLoading(false);
-      return;
-    }
-    setGuest(guestData);
+    try {
+      // 1. Ambil data tamu berdasarkan token unik
+      const { data: guestData, error: guestErr } = await supabase
+        .from('guests')
+        .select('id, name, event_id')
+        .eq('access_token', token)
+        .single();
 
-    // 2. Foto yang sudah dipilih tamu (photo_matches join photos)
-    const { data: matches } = await supabase
-      .from('photo_matches')
-      .select('photo_id, photos(photo_path)')
-      .eq('guest_id', guestData.id);
+      if (guestErr || !guestData) {
+        // Saat penyegaran otomatis, kegagalan sesaat (jaringan) jangan
+        // mengubah halaman menjadi "Tautan Tidak Valid" — biarkan tampilan
+        // lama tetap ada dan coba lagi pada siklus berikutnya.
+        if (!quiet) setInvalid(true);
+        return;
+      }
+      setGuest(guestData);
 
-    const claimedList = (matches || []).map((m) => ({
-      id: m.photo_id,
-      url: publicUrl(m.photos.photo_path),
-    }));
-    setClaimed(claimedList);
+      // 2. Foto yang sudah dipilih tamu (photo_matches join photos)
+      const { data: matches } = await supabase
+        .from('photo_matches')
+        .select('photo_id, photos(photo_path)')
+        .eq('guest_id', guestData.id);
 
-    // 3. Seluruh foto acara + thumbnail wajahnya untuk dipilih tamu
-    const urls = {};
-    let tileList = [];
+      const claimedList = (matches || [])
+        .filter((m) => m.photos) // foto sudah terhapus → lewati
+        .map((m) => ({
+          id: m.photo_id,
+          url: publicUrl(m.photos.photo_path),
+        }));
+      setClaimed(claimedList);
 
-    const { data: photos, error: photosErr } = await supabase
-      .from('photos')
-      .select('id, photo_path, photo_faces(id, image_path, kind)')
-      .eq('event_id', guestData.event_id);
+      // 3. Seluruh foto acara + thumbnail wajahnya untuk dipilih tamu
+      const urls = {};
+      let tileList = [];
 
-    if (!photosErr && photos) {
-      photos.forEach((p) => {
-        urls[p.id] = publicUrl(p.photo_path);
-      });
-      tileList = photos.flatMap((p) =>
-        p.photo_faces && p.photo_faces.length > 0
-          ? p.photo_faces.map((f) => ({
-              key: f.id,
-              photoId: p.id,
-              kind: f.kind,
-              url: publicUrl(f.image_path),
-            }))
-          : // foto belum selesai diproses (thumbnail belum ada) → pakai foto utuh
-            [{ key: `${p.id}-utuh`, photoId: p.id, kind: 'photo', url: publicUrl(p.photo_path) }]
-      );
-    } else {
-      // Migrasi SQL belum dijalankan (tabel photo_faces belum ada):
-      // tampilkan foto utuh sebagai cadangan agar tetap bisa dipilih.
-      const { data: fallback } = await supabase
+      const { data: photos, error: photosErr } = await supabase
         .from('photos')
-        .select('id, photo_path')
+        .select('id, photo_path, photo_faces(id, image_path, kind)')
         .eq('event_id', guestData.event_id);
-      (fallback || []).forEach((p) => {
-        urls[p.id] = publicUrl(p.photo_path);
-        tileList.push({ key: p.id, photoId: p.id, kind: 'photo', url: publicUrl(p.photo_path) });
-      });
-    }
 
-    setPhotoUrls(urls);
-    setTiles(tileList);
-    setLoading(false);
+      if (!photosErr && photos) {
+        photos.forEach((p) => {
+          urls[p.id] = publicUrl(p.photo_path);
+        });
+        tileList = photos.flatMap((p) =>
+          p.photo_faces && p.photo_faces.length > 0
+            ? p.photo_faces.map((f) => ({
+                key: f.id,
+                photoId: p.id,
+                kind: f.kind,
+                url: publicUrl(f.image_path),
+              }))
+            : // foto belum selesai diproses (thumbnail belum ada) → pakai foto utuh
+              [{ key: `${p.id}-utuh`, photoId: p.id, kind: 'photo', url: publicUrl(p.photo_path) }]
+        );
+      } else {
+        // Migrasi SQL belum dijalankan (tabel photo_faces belum ada):
+        // tampilkan foto utuh sebagai cadangan agar tetap bisa dipilih.
+        const { data: fallback } = await supabase
+          .from('photos')
+          .select('id, photo_path')
+          .eq('event_id', guestData.event_id);
+        (fallback || []).forEach((p) => {
+          urls[p.id] = publicUrl(p.photo_path);
+          tileList.push({ key: p.id, photoId: p.id, kind: 'photo', url: publicUrl(p.photo_path) });
+        });
+      }
+
+      setPhotoUrls(urls);
+      setTiles(tileList);
+    } finally {
+      inFlight.current = false;
+      if (!quiet) setLoading(false);
+    }
   };
 
-  // Muat galeri setiap kali token berubah
+  // Muat galeri saat token berubah, lalu segarkan otomatis: backend mencatat
+  // foto di latar belakang setelah unggahan dijawab "berhasil", jadi halaman
+  // yang sudah terbuka perlu ikut memperbarui diri tanpa diminta.
   useEffect(() => {
-    if (token) {
-      fetchGallery();
-    } else {
+    if (!token) {
       setInvalid(true);
       setLoading(false);
+      return undefined;
     }
+
+    fetchGallery();
+
+    const refresh = () => {
+      if (document.visibilityState === 'visible') fetchGallery(true);
+    };
+    const intervalId = setInterval(refresh, 30000);
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('focus', refresh);
+    return () => {
+      clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('focus', refresh);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
 
@@ -209,6 +241,7 @@ export default function GaleriTamu() {
         {/* Header Galeri Tamu (W-05) */}
         <div className="sk-card p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
+            <Brand className="mb-3" />
             <span className="sk-kicker mb-2">Galeri Anda</span>
             <h1 className="text-2xl font-semibold">Foto Anda</h1>
             <p className="text-sm font-medium text-dim mt-1">
@@ -236,7 +269,7 @@ export default function GaleriTamu() {
               {claimed.map((photo) => (
                 <div key={photo.id}>
                   <div className="sk-photo aspect-square">
-                    <img src={photo.url} alt="Foto Saya" className="w-full h-full object-cover" />
+                    <img src={photo.url} alt="Foto Saya" className="w-full h-full object-cover" loading="lazy" decoding="async" />
                     {/* Aksi desktop: muncul saat kursor hover */}
                     <div className="hidden sm:flex absolute inset-0 bg-black/55 opacity-0 hover:opacity-100 transition items-center justify-center gap-2">
                       <a
@@ -322,6 +355,15 @@ export default function GaleriTamu() {
                       alt=""
                       className="w-full h-full object-cover"
                       loading="lazy"
+                      decoding="async"
+                      onError={(e) => {
+                        // Thumbnail gagal dimuat (file belum ada / jaringan)
+                        // → tampilkan foto utuh sebagai cadangan.
+                        const full = photoUrls[tile.photoId];
+                        if (full && e.currentTarget.src !== full) {
+                          e.currentTarget.src = full;
+                        }
+                      }}
                     />
                     {isClaimed ? (
                       <span className="absolute top-1.5 right-1.5 w-6 h-6 grid place-items-center rounded-full bg-ok text-white">
@@ -351,8 +393,9 @@ export default function GaleriTamu() {
               <div className="sk-alert sk-alert-warn max-w-md mx-auto text-left">
                 <Info size={16} className="shrink-0 mt-0.5" />
                 <span>
-                  Foto acara mungkin belum diunggah fotografer. Silakan cek tautan
-                  galeri Anda lagi nanti.
+                  Foto acara mungkin belum selesai diproses fotografer. Halaman ini
+                  menyegarkan diri otomatis — silakan tunggu sebentar, atau muat
+                  ulang halaman bila belum juga muncul.
                 </span>
               </div>
             </div>
@@ -360,7 +403,7 @@ export default function GaleriTamu() {
         )}
       </div>
 
-      <sakuga-toast ref={toastRef} style={{ position: 'fixed', right: 24, bottom: 24 }} />
+      <Toast ref={toastRef} />
     </div>
   );
 }

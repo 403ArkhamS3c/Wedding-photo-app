@@ -1,18 +1,21 @@
 import { useEffect, useRef, useCallback } from 'react';
 
 /**
- * Pasang listener event NATIVE pada custom element Sakuga.
+ * Kontrol UI bawaan aplikasi (pengganti skrip sakuga-vfx).
  *
- * Kenapa tidak pakai onChange React? Beberapa event (change/input pada
- * <sakuga-input>, <sakuga-checkbox>, <sakuga-tabs>) datang dari shadow DOM
- * dan tidak selalu diterjemahkan React ke synthetic event-nya. Mendengar
- * event aslinya langsung selalu aman.
+ * Sebelumnya tombol/input/toast memakai custom element sakuga-vfx yang
+ * menjalankan kanvas partikel + loop requestAnimationFrame pada setiap klik
+ * dan ketikan. Semua diganti elemen HTML biasa bergaya CSS: nol animasi
+ * dekoratif, tanpa beban jalan di latar belakang.
+ */
+
+/**
+ * Pasang listener event pada elemen referensi.
  *
  *   const ref = useRef();
- *   useSakugaEvent(ref, 'input', (e) => setName(e.target.value));
- *   <sakuga-input ref={ref} />
+ *   useSakugaEvent... -> useNativeEvent(ref, 'input', (e) => setName(e.target.value));
  */
-export function useSakugaEvent(ref, type, handler) {
+export function useNativeEvent(ref, type, handler) {
   const saved = useRef(handler);
 
   // Simpan handler terbaru setelah render (bukan saat render, aturan React)
@@ -31,13 +34,13 @@ export function useSakugaEvent(ref, type, handler) {
 }
 
 /**
- * Pasang <sakuga-toast> dan dapatkan fungsi show(message).
+ * Dapatkan fungsi show(message) untuk <Toast ref={...}>.
  *
- *   const { ref: toastRef, show } = useSakugaToast();
- *   <sakuga-toast ref={toastRef} style={{ position: 'fixed', right: 24, bottom: 24, zIndex: 100 }} />
+ *   const { ref: toastRef, show } = useToast();
+ *   <Toast ref={toastRef} />
  *   show('Acara berhasil dibuat');
  */
-export function useSakugaToast() {
+export function useToast() {
   const ref = useRef(null);
 
   const show = useCallback((message) => {
@@ -48,7 +51,7 @@ export function useSakugaToast() {
   return { ref, show };
 }
 
-/** Baca nilai <sakuga-input> lewat ref (komponen ini tidak controlled oleh React). */
+/** Baca nilai <input> lewat ref (input tidak dikendalikan React). */
 export function readSakugaValue(ref, fallback = '') {
   const el = ref && ref.current;
   if (!el) return fallback;

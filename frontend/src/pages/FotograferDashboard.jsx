@@ -1,11 +1,15 @@
 import { useState, useEffect, useRef } from 'react';
 import { createClient } from '@supabase/supabase-js';
 import { Upload, Plus, Users, Image as ImageIcon, CheckCircle, LogOut, RefreshCw, Sparkles } from 'lucide-react';
-import { useSakugaToast, readSakugaValue } from '../lib/sakuga';
+import { useToast, readSakugaValue } from '../lib/controls';
+import Toast from '../components/Toast';
+import Field from '../components/Field';
+import Brand from '../components/Brand';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { compressImages } from '../utils/compressImage';
 import { detectFaces, preloadFaceDetector } from '../utils/faceDetect';
 import { API_URL } from '../lib/api';
+import { getAuthUser } from '../lib/auth';
 
 const supabase = createClient(
   import.meta.env.VITE_SUPABASE_URL,
@@ -31,7 +35,7 @@ export default function FotograferDashboard() {
   const [uploadStatus, setUploadStatus] = useState('');
 
   const refCodeRef = useRef(null);
-  const { ref: toastRef, show } = useSakugaToast();
+  const { ref: toastRef, show } = useToast();
 
   // Progres foto diproses (persentase)
   const progressPercentage = stats.photos > 0 ? Math.round((stats.processed / stats.photos) * 100) : 0;
@@ -39,8 +43,8 @@ export default function FotograferDashboard() {
   // Fetch daftar acara yang diikuti fotografer
   const fetchPhotographerEvents = async () => {
     setLoading(true);
-    const userStr = localStorage.getItem('user');
-    const user = userStr ? JSON.parse(userStr) : null;
+    // Identitas dari sesi Supabase yang hidup (bukan cache localStorage)
+    const user = await getAuthUser();
 
     if (!user) {
       window.location.href = '/';
@@ -89,8 +93,11 @@ export default function FotograferDashboard() {
   const handleJoinEvent = async (e) => {
     e.preventDefault();
     setJoinError('');
-    const userStr = localStorage.getItem('user');
-    const user = userStr ? JSON.parse(userStr) : null;
+    const user = await getAuthUser();
+    if (!user) {
+      window.location.href = '/';
+      return;
+    }
     const code = readSakugaValue(refCodeRef).trim().toUpperCase();
 
     if (!code) {
@@ -227,6 +234,7 @@ export default function FotograferDashboard() {
       {/* Header */}
       <div className="max-w-6xl mx-auto flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
         <div>
+          <Brand className="mb-3" />
           <span className="sk-kicker mb-2">Fotografer</span>
           <h1 className="text-2xl md:text-3xl font-semibold">Dashboard Fotografer</h1>
           <p className="text-dim text-sm font-medium mt-1">
@@ -234,12 +242,12 @@ export default function FotograferDashboard() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <sakuga-button onClick={() => setShowJoinModal(true)}>
+          <button type="button" className="sk-btn" onClick={() => setShowJoinModal(true)}>
             <span className="inline-flex items-center gap-1.5">
               <Plus size={17} strokeWidth={3} />
               Gabung Acara
             </span>
-          </sakuga-button>
+          </button>
           <button
             onClick={() => setShowLogout(true)}
             aria-label="Keluar"
@@ -376,12 +384,13 @@ export default function FotograferDashboard() {
                 </div>
 
                 <div className="flex justify-end">
-                  <sakuga-button
+                  <button
                     type="submit"
+                    className="sk-btn"
                     disabled={uploading || files.length === 0}
                   >
                     {uploading ? 'Mengunggah & Mendeteksi Wajah...' : `Unggah ${files.length} Foto`}
-                  </sakuga-button>
+                  </button>
                 </div>
               </form>
             </div>
@@ -417,11 +426,10 @@ export default function FotograferDashboard() {
             <form onSubmit={handleJoinEvent} className="space-y-4">
               <div>
                 <div className="sk-field-label">Kode Referral</div>
-                <sakuga-input
+                <Field
                   ref={refCodeRef}
                   type="text"
                   name="referral_code"
-                  label="Kode referral"
                   placeholder="Contoh: P3X8LM"
                 />
                 <p className="text-[11px] font-bold text-dim mt-2">
@@ -429,10 +437,10 @@ export default function FotograferDashboard() {
                 </p>
               </div>
               <div className="flex gap-3 justify-end pt-1">
-                <sakuga-button variant="secondary" onClick={() => setShowJoinModal(false)}>
+                <button type="button" className="sk-btn sk-btn-secondary" onClick={() => setShowJoinModal(false)}>
                   Batal
-                </sakuga-button>
-                <sakuga-button type="submit">Gabung</sakuga-button>
+                </button>
+                <button type="submit" className="sk-btn">Gabung</button>
               </div>
             </form>
           </div>
@@ -458,7 +466,7 @@ export default function FotograferDashboard() {
         onCancel={() => setShowLogout(false)}
       />
 
-      <sakuga-toast ref={toastRef} style={{ position: 'fixed', right: 24, bottom: 24 }} />
+      <Toast ref={toastRef} />
     </div>
   );
 }

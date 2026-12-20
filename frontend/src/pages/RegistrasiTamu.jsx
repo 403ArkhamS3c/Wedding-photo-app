@@ -1,7 +1,10 @@
 import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Camera, Upload, CheckCircle2, ShieldCheck, X } from 'lucide-react';
-import { useSakugaEvent, useSakugaToast, readSakugaValue } from '../lib/sakuga';
+import { useToast, readSakugaValue } from '../lib/controls';
+import Toast from '../components/Toast';
+import Field from '../components/Field';
+import Brand from '../components/Brand';
 import { API_URL } from '../lib/api';
 
 export default function RegistrasiTamu() {
@@ -25,10 +28,9 @@ export default function RegistrasiTamu() {
   const [successData, setSuccessData] = useState(null);
 
   const nameRef = useRef(null);
-  const consentRef = useRef(null);
   const submitRef = useRef(null);
   const errorRef = useRef(null);
-  const { ref: toastRef, show } = useSakugaToast();
+  const { ref: toastRef, show } = useToast();
 
   // Pesan error dirender di atas kartu; di mobile pengguna biasanya sudah
   // berada di bawah (dekat tombol), jadi gulirkan pesan error ke tengah
@@ -38,11 +40,6 @@ export default function RegistrasiTamu() {
       errorRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
   }, [errorMsg]);
-
-  // Checkbox persetujuan memakai <sakuga-checkbox>
-  useSakugaEvent(consentRef, 'change', (e) => {
-    setConsent(!!(e.target ?? consentRef.current)?.checked);
-  });
 
   const handleFileChange = (e) => {
     const selected = e.target.files[0];
@@ -202,16 +199,17 @@ export default function RegistrasiTamu() {
             </div>
           </div>
 
-          <sakuga-button
+          <button
             ref={submitRef}
-            className="sk-btn-full"
+            type="button"
+            className="sk-btn sk-btn-full"
             onClick={() => navigate(`/gallery?token=${successData.access_token}`)}
           >
             Buka Galeri Foto Saya
-          </sakuga-button>
+          </button>
         </div>
 
-        <sakuga-toast ref={toastRef} style={{ position: 'fixed', right: 24, bottom: 24 }} />
+        <Toast ref={toastRef} />
       </div>
     );
   }
@@ -222,6 +220,9 @@ export default function RegistrasiTamu() {
       {/* Container Registrasi Wajah (W-04) */}
       <div className="relative z-10 bg-card max-w-md w-full p-6 sm:p-8 sk-card space-y-5">
         <div className="text-center">
+          <div className="mb-3">
+            <Brand />
+          </div>
           <span className="sk-kicker justify-center mb-3">Registrasi Tamu</span>
           <h2 className="text-2xl font-semibold">Daftarkan Diri Anda</h2>
           <p className="text-sm text-dim mt-1.5 font-medium">
@@ -241,11 +242,10 @@ export default function RegistrasiTamu() {
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <div className="sk-field-label">Nama Lengkap</div>
-            <sakuga-input
+            <Field
               ref={nameRef}
               type="text"
               name="guest_name"
-              label="Nama lengkap"
               placeholder="Masukkan nama Anda"
               autoComplete="name"
             />
@@ -336,19 +336,28 @@ export default function RegistrasiTamu() {
           <div className="sk-card-soft p-3.5 flex items-start gap-3">
             <ShieldCheck size={18} className="shrink-0 text-pri mt-0.5" />
             <div className="flex-1">
-              <sakuga-checkbox ref={consentRef} name="consent">
-                Saya menyetujui penyimpanan foto selfie saya untuk keperluan identifikasi tamu pada acara pernikahan ini.
-              </sakuga-checkbox>
+              <label className="flex items-start gap-2.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  name="consent"
+                  checked={consent}
+                  onChange={(e) => setConsent(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 shrink-0 accent-[#18181b] cursor-pointer"
+                />
+                <span className="text-sm leading-snug">
+                  Saya menyetujui penyimpanan foto selfie saya untuk keperluan identifikasi tamu pada acara pernikahan ini.
+                </span>
+              </label>
             </div>
           </div>
 
-          <sakuga-button ref={submitRef} type="submit" disabled={loading} className="sk-btn-full">
+          <button ref={submitRef} type="submit" disabled={loading} className="sk-btn sk-btn-full">
             {loading ? 'Mendaftarkan...' : 'Daftar Sekarang'}
-          </sakuga-button>
+          </button>
         </form>
       </div>
 
-      <sakuga-toast ref={toastRef} style={{ position: 'fixed', right: 24, bottom: 24 }} />
+      <Toast ref={toastRef} />
     </div>
   );
 }

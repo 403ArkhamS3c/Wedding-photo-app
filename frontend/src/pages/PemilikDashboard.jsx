@@ -2,9 +2,13 @@ import { useState, useEffect, useRef } from 'react';
 import { createClient } from '@supabase/supabase-js';
 import { Copy, Check, QrCode, Image as ImageIcon, Users, RefreshCw, LogOut, Download, Trash2 } from 'lucide-react';
 import { QRCodeCanvas } from 'qrcode.react';
-import { useSakugaToast, readSakugaValue } from '../lib/sakuga';
+import { useToast, readSakugaValue } from '../lib/controls';
+import Toast from '../components/Toast';
+import Field from '../components/Field';
+import Brand from '../components/Brand';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { API_URL } from '../lib/api';
+import { getAuthUser } from '../lib/auth';
 
 const supabase = createClient(
   import.meta.env.VITE_SUPABASE_URL,
@@ -20,6 +24,9 @@ export default function PemilikDashboard() {
   const [copiedCode, setCopiedCode] = useState('');
   const [showQR, setShowQR] = useState(false);
 
+  // Cegah dua pengambilan detail berjalan bersamaan (penyegaran otomatis)
+  const detailInFlight = useRef(false);
+
   // Konfirmasi: keluar & hapus acara
   const [showLogout, setShowLogout] = useState(false);
   const [showDelete, setShowDelete] = useState(false);
@@ -30,7 +37,7 @@ export default function PemilikDashboard() {
   const [eventDate, setEventDate] = useState('');
 
   const eventNameRef = useRef(null);
-  const { ref: toastRef, show } = useSakugaToast();
+  const { ref: toastRef, show } = useToast();
 
   // Progres pemrosesan (persentase)
   const progressPercentage = stats.photos > 0 ? Math.round((stats.processed / stats.photos) * 100) : 0;
@@ -38,8 +45,8 @@ export default function PemilikDashboard() {
   // Fetch daftar acara milik pengguna
   const fetchEvents = async () => {
     setLoading(true);
-    const userStr = localStorage.getItem('user');
-    const user = userStr ? JSON.parse(userStr) : null;
+    // Identitas dari sesi Supabase yang hidup (bukan cache localStorage)
+    const user = await getAuthUser();
 
     if (!user) {
       window.location.href = '/';
@@ -60,37 +67,44 @@ export default function PemilikDashboard() {
   };
 
   // Fetch statistik dan galeri foto acara
+  // inFlight → cegah pemanggilan berjalan bersamaan (siklus penyegaran otomatis)
   const fetchEventDetails = async (eventId) => {
-    // 1. Hitung Tamu Terdaftar
-    const { count: guestCount } = await supabase
-      .from('guests')
-      .select('*', { count: 'exact', head: true })
-      .eq('event_id', eventId);
+    if (detailInFlight.current) return;
+    detailInFlight.current = true;
+    try {
+      // 1. Hitung Tamu Terdaftar
+      const { count: guestCount } = await supabase
+        .from('guests')
+        .select('*', { count: 'exact', head: true })
+        .eq('event_id', eventId);
 
-    // 2. Hitung Total Foto & Foto Diproses
-    const { data: photoData } = await supabase
-      .from('photos')
-      .select('id, photo_path, processed')
-      .eq('event_id', eventId);
+      // 2. Hitung Total Foto & Foto Diproses
+      const { data: photoData } = await supabase
+        .from('photos')
+        .select('id, photo_path, processed')
+        .eq('event_id', eventId);
 
-    const totalPhotos = photoData ? photoData.length : 0;
-    const processedPhotos = photoData ? photoData.filter(p => p.processed).length : 0;
+      const totalPhotos = photoData ? photoData.length : 0;
+      const processedPhotos = photoData ? photoData.filter(p => p.processed).length : 0;
 
-    setStats({
-      guests: guestCount || 0,
-      photos: totalPhotos,
-      processed: processedPhotos
-    });
-
-    // 3. Ambil URL Foto dari Supabase Storage
-    if (photoData && photoData.length > 0) {
-      const photoUrls = photoData.map(p => {
-        const { data } = supabase.storage.from('event-photos').getPublicUrl(p.photo_path);
-        return { id: p.id, url: data.publicUrl, processed: p.processed };
+      setStats({
+        guests: guestCount || 0,
+        photos: totalPhotos,
+        processed: processedPhotos
       });
-      setPhotos(photoUrls);
-    } else {
-      setPhotos([]);
+
+      // 3. Ambil URL Foto dari Supabase Storage
+      if (photoData && photoData.length > 0) {
+        const photoUrls = photoData.map(p => {
+          const { data } = supabase.storage.from('event-photos').getPublicUrl(p.photo_path);
+          return { id: p.id, url: data.publicUrl, processed: p.processed };
+        });
+        setPhotos(photoUrls);
+      } else {
+        setPhotos([]);
+      }
+    } finally {
+      detailInFlight.current = false;
     }
   };
 
@@ -207,8 +221,24 @@ export default function PemilikDashboard() {
   useEffect(() => {
     if (selectedEvent) {
       fetchEventDetails(selectedEvent.id);
-    }
 
+      // Fotografer mengunggah di latar belakang setelah respons "berhasil" —
+      // segarkan otomatis agar foto baru muncul tanpa klik Segarkan manual.
+      const refresh = () => {
+        if (document.visibilityState === 'visible') {
+          fetchEventDetails(selectedEvent.id);
+        }
+      };
+      const intervalId = setInterval(refresh, 30000);
+      document.addEventListener('visibilitychange', refresh);
+      window.addEventListener('focus', refresh);
+      return () => {
+        clearInterval(intervalId);
+        document.removeEventListener('visibilitychange', refresh);
+        window.removeEventListener('focus', refresh);
+      };
+    }
+    return undefined;
   }, [selectedEvent]);
 
   if (loading) {
@@ -225,6 +255,7 @@ export default function PemilikDashboard() {
       {/* Header Dashboard */}
       <div className="max-w-6xl mx-auto flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
         <div>
+          <Brand className="mb-3" />
           <span className="sk-kicker mb-2">Pemilik Acara</span>
           <h1 className="text-2xl md:text-3xl font-semibold">Dashboard Pemilik Acara</h1>
           <p className="text-dim text-sm font-medium mt-1">
@@ -232,9 +263,9 @@ export default function PemilikDashboard() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <sakuga-button onClick={() => setShowForm(!showForm)}>
+          <button type="button" className="sk-btn" onClick={() => setShowForm(!showForm)}>
             + Buat Acara Baru
-          </sakuga-button>
+          </button>
           <button
             onClick={() => setShowLogout(true)}
             aria-label="Keluar"
@@ -418,6 +449,8 @@ export default function PemilikDashboard() {
                           src={photo.url}
                           alt="Foto Acara"
                           className="w-full h-full object-cover"
+                          loading="lazy"
+                          decoding="async"
                         />
                         {/* Aksi desktop: muncul saat kursor hover */}
                         <div className="hidden sm:flex absolute inset-0 bg-black/55 opacity-0 hover:opacity-100 transition items-center justify-center gap-2">
@@ -464,11 +497,10 @@ export default function PemilikDashboard() {
             <form onSubmit={handleCreateEvent} className="space-y-4">
               <div>
                 <div className="sk-field-label">Nama Acara</div>
-                <sakuga-input
+                <Field
                   ref={eventNameRef}
                   type="text"
                   name="event_name"
-                  label="Nama acara"
                   placeholder="Contoh: Pernikahan Budi & Ani"
                 />
               </div>
@@ -483,10 +515,10 @@ export default function PemilikDashboard() {
                 />
               </div>
               <div className="flex gap-3 justify-end pt-1">
-                <sakuga-button variant="secondary" onClick={() => setShowForm(false)}>
+                <button type="button" className="sk-btn sk-btn-secondary" onClick={() => setShowForm(false)}>
                   Batal
-                </sakuga-button>
-                <sakuga-button type="submit">Simpan Acara</sakuga-button>
+                </button>
+                <button type="submit" className="sk-btn">Simpan Acara</button>
               </div>
             </form>
           </div>
@@ -557,7 +589,7 @@ export default function PemilikDashboard() {
         onCancel={() => setShowDelete(false)}
       />
 
-      <sakuga-toast ref={toastRef} style={{ position: 'fixed', right: 24, bottom: 24 }} />
+      <Toast ref={toastRef} />
     </div>
   );
 }

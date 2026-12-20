@@ -1,7 +1,10 @@
 import { useState, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, Mail, CheckCircle2 } from 'lucide-react';
-import { useSakugaToast, readSakugaValue } from '../lib/sakuga';
+import { useToast, readSakugaValue } from '../lib/controls';
+import Toast from '../components/Toast';
+import Field from '../components/Field';
+import Brand from '../components/Brand';
 import { supabase } from '../lib/supabase';
 
 /**
@@ -16,7 +19,7 @@ export default function LupaPassword() {
   const [galat, setGalat] = useState('');
 
   const emailRef = useRef(null);
-  const { ref: toastRef, show } = useSakugaToast();
+  const { ref: toastRef, show } = useToast();
 
   const kirim = async (e) => {
     e.preventDefault();
@@ -62,6 +65,10 @@ export default function LupaPassword() {
     <div className="relative min-h-screen flex items-center justify-center p-4 overflow-hidden">
 
       <div className="relative z-10 w-full max-w-md sk-card p-7 sm:p-8 space-y-5">
+        <div className="flex justify-center">
+          <Brand />
+        </div>
+
         {/* Kembali ke login (W-07) */}
         <Link to="/" className="sk-link inline-flex items-center gap-1.5 text-sm">
           <ArrowLeft size={15} strokeWidth={3} />
@@ -88,12 +95,13 @@ export default function LupaPassword() {
               kemudian — pengiriman email dibatasi.
             </p>
             <div className="flex flex-col gap-3 pt-1">
-              <sakuga-button
-                className="sk-btn-full"
+              <button
+                type="button"
+                className="sk-btn sk-btn-full"
                 onClick={() => setTerkirim(false)}
               >
                 Kirim Ulang
-              </sakuga-button>
+              </button>
               <Link to="/" className="sk-link text-sm text-center">
                 Kembali ke login
               </Link>
@@ -122,25 +130,24 @@ export default function LupaPassword() {
                 <div className="sk-field-label">
                   <Mail size={14} /> Email
                 </div>
-                <sakuga-input
+                <Field
                   ref={emailRef}
                   type="email"
                   name="email"
-                  label="Email akun"
                   placeholder="nama@email.com"
                   autoComplete="email"
                 />
               </div>
 
-              <sakuga-button type="submit" disabled={loading} className="sk-btn-full">
+              <button type="submit" disabled={loading} className="sk-btn sk-btn-full">
                 {loading ? 'Mengirim...' : 'Kirim Tautan Reset'}
-              </sakuga-button>
+              </button>
             </form>
           </>
         )}
       </div>
 
-      <sakuga-toast ref={toastRef} style={{ position: 'fixed', right: 24, bottom: 24 }} />
+      <Toast ref={toastRef} />
     </div>
   );
 }
