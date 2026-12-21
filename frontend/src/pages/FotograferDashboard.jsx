@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { useLocation } from 'react-router-dom';
 import { createClient } from '@supabase/supabase-js';
 import { Upload, Plus, Users, Image as ImageIcon, CheckCircle, LogOut, RefreshCw, Sparkles } from 'lucide-react';
 import { useToast, readSakugaValue } from '../lib/controls';
@@ -25,6 +26,7 @@ export default function FotograferDashboard() {
   // Modal Join Acara
   const [showJoinModal, setShowJoinModal] = useState(false);
   const [joinError, setJoinError] = useState('');
+  const [joining, setJoining] = useState(false);
 
   // Konfirmasi keluar (logout)
   const [showLogout, setShowLogout] = useState(false);
@@ -37,12 +39,19 @@ export default function FotograferDashboard() {
   const refCodeRef = useRef(null);
   const { ref: toastRef, show } = useToast();
 
+  // Pesan dari guard rute: sesi ternyata berperan lain (satu browser, dua tab)
+  const location = useLocation();
+  const [roleNotice, setRoleNotice] = useState(location.state?.roleNotice || null);
+
   // Progres foto diproses (persentase)
   const progressPercentage = stats.photos > 0 ? Math.round((stats.processed / stats.photos) * 100) : 0;
 
   // Fetch daftar acara yang diikuti fotografer
-  const fetchPhotographerEvents = async () => {
-    setLoading(true);
+  // quiet=true: perbarui daftar tanpa mengganti halaman dengan layar
+  // "Memuat data..." (dipakai setelah join — kalau tidak, Toast ikut
+  // unmount dan pesan sukses hilang sebelum terbaca)
+  const fetchPhotographerEvents = async (quiet = false) => {
+    if (!quiet) setLoading(true);
     // Identitas dari sesi Supabase yang hidup (bukan cache localStorage)
     const user = await getAuthUser();
 
@@ -89,12 +98,14 @@ export default function FotograferDashboard() {
     });
   };
 
-  // Gabung Acara via Kode Referral
+  // Gabung Acara via Kode Referral — dicari & dicatat di backend
+  // (RLS events menyembunyikan acara dari fotografer yang belum join,
+  // jadi pencarian by-code tidak bisa dilakukan dari browser)
   const handleJoinEvent = async (e) => {
     e.preventDefault();
     setJoinError('');
-    const user = await getAuthUser();
-    if (!user) {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session) {
       window.location.href = '/';
       return;
     }
@@ -105,35 +116,31 @@ export default function FotograferDashboard() {
       return;
     }
 
-    // 1. Cari acara berdasarkan photographer_code
-    const { data: event, error: eventError } = await supabase
-      .from('events')
-      .select('id')
-      .eq('photographer_code', code)
-      .single();
+    setJoining(true);
+    try {
+      const response = await fetch(`${API_URL}/events/join`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({ code }),
+      });
+      const result = await response.json().catch(() => ({}));
 
-    if (eventError || !event) {
-      setJoinError('Kode referral tidak valid atau tidak ditemukan.');
-      return;
-    }
-
-    // 2. Simpan ke event_photographers
-    const { error: joinErr } = await supabase
-      .from('event_photographers')
-      .insert([{ event_id: event.id, photographer_id: user.id }]);
-
-    if (joinErr) {
-      if (joinErr.code === '23505') {
-        setJoinError('Anda sudah bergabung dalam acara ini.');
-      } else {
-        setJoinError(joinErr.message);
+      if (!response.ok) {
+        setJoinError(result.error || 'Gagal bergabung ke acara, coba lagi.');
+        return;
       }
-      return;
-    }
 
-    setShowJoinModal(false);
-    show('Berhasil bergabung ke acara!');
-    fetchPhotographerEvents();
+      setShowJoinModal(false);
+      show(result.message || 'Berhasil bergabung ke acara!');
+      fetchPhotographerEvents(true);
+    } catch {
+      setJoinError('Tidak bisa terhubung ke server, coba lagi.');
+    } finally {
+      setJoining(false);
+    }
   };
 
   // Unggah foto batch ke Backend API
@@ -231,6 +238,25 @@ export default function FotograferDashboard() {
 
   return (
     <div className="min-h-screen p-4 md:p-8">
+      {/* Pesan guard rute: sesi sedang berperan lain */}
+      {roleNotice && (
+        <div className="max-w-6xl mx-auto mb-6 sk-alert sk-alert-warn flex items-start justify-between gap-3" role="status">
+          <span>
+            Sesi ini sedang login sebagai{' '}
+            <strong>{roleNotice === 'fotografer' ? 'fotografer' : 'pemilik acara'}</strong>{' '}
+            — keluar dulu untuk masuk sebagai {roleNotice === 'fotografer' ? 'pemilik acara' : 'fotografer'}.
+          </span>
+          <button
+            type="button"
+            aria-label="Tutup pesan"
+            onClick={() => setRoleNotice(null)}
+            className="shrink-0 font-bold"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
       {/* Header */}
       <div className="max-w-6xl mx-auto flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
         <div>
@@ -440,7 +466,9 @@ export default function FotograferDashboard() {
                 <button type="button" className="sk-btn sk-btn-secondary" onClick={() => setShowJoinModal(false)}>
                   Batal
                 </button>
-                <button type="submit" className="sk-btn">Gabung</button>
+                <button type="submit" className="sk-btn" disabled={joining}>
+                  {joining ? 'Memeriksa Kode...' : 'Gabung'}
+                </button>
               </div>
             </form>
           </div>

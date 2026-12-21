@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { useLocation } from 'react-router-dom';
 import { createClient } from '@supabase/supabase-js';
 import { Copy, Check, QrCode, Image as ImageIcon, Users, RefreshCw, LogOut, Download, Trash2 } from 'lucide-react';
 import { QRCodeCanvas } from 'qrcode.react';
@@ -38,6 +39,10 @@ export default function PemilikDashboard() {
 
   const eventNameRef = useRef(null);
   const { ref: toastRef, show } = useToast();
+
+  // Pesan dari guard rute: sesi ternyata berperan lain (satu browser, dua tab)
+  const location = useLocation();
+  const [roleNotice, setRoleNotice] = useState(location.state?.roleNotice || null);
 
   // Progres pemrosesan (persentase)
   const progressPercentage = stats.photos > 0 ? Math.round((stats.processed / stats.photos) * 100) : 0;
@@ -252,6 +257,25 @@ export default function PemilikDashboard() {
 
   return (
     <div className="min-h-screen p-4 md:p-8">
+      {/* Pesan guard rute: sesi sedang berperan lain */}
+      {roleNotice && (
+        <div className="max-w-6xl mx-auto mb-6 sk-alert sk-alert-warn flex items-start justify-between gap-3" role="status">
+          <span>
+            Sesi ini sedang login sebagai{' '}
+            <strong>{roleNotice === 'fotografer' ? 'fotografer' : 'pemilik acara'}</strong>{' '}
+            — keluar dulu untuk masuk sebagai {roleNotice === 'fotografer' ? 'pemilik acara' : 'fotografer'}.
+          </span>
+          <button
+            type="button"
+            aria-label="Tutup pesan"
+            onClick={() => setRoleNotice(null)}
+            className="shrink-0 font-bold"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
       {/* Header Dashboard */}
       <div className="max-w-6xl mx-auto flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
         <div>

@@ -37,7 +37,8 @@ tersedia sebagai jalur utama dan cadangan. Lihat
 **Lainnya**
 - Login / registrasi akun pemilik & fotografer (`/`), termasuk **masuk/daftar via Google**
 - **Sesi & peran dijaga di rute**: belum login → halaman masuk; pindah peran
-  (Fotografer ↔ Pemilik) langsung diarahkan ke dashboard yang sesuai, identitas
+  (Fotografer ↔ Pemilik) langsung diarahkan ke dashboard yang sesuai **disertai
+  pesan penjelasan** (satu browser hanya menyimpan satu sesi Supabase), identitas
   diambil dari sesi Supabase yang hidup (bukan cache lokal)
 - **Penyegaran data otomatis**: galeri tamu & dashboard pemilik memperbarui
   diri saat tab aktif kembali dan tiap 30 detik, sehingga foto unggahan
@@ -352,6 +353,7 @@ Supabase; tanpa token → `401`. Endpoint bertanda **token galeri** menerima
 |---|---|---|
 | GET | `/api/health` | cek status |
 | POST | `/api/events` | buat acara — **JWT wajib** (pemilik diambil dari token) |
+| POST | `/api/events/join` | fotografer bergabung ke acara via kode referral — **JWT wajib**; pencarian kode dilakukan di backend (service_role) karena RLS menyembunyikan acara dari fotografer yang belum join |
 | DELETE | `/api/events/:id` | hapus acara — **JWT wajib** + wajib pemilik; data turunan ikut terhapus |
 | POST | `/api/profiles/ensure` | buat baris profil saat login pertama — **JWT wajib** |
 | POST | `/api/guests/register` | registrasi tamu (multipart, field `selfie`) — publik, divalidasi `guest_code`; pada mode lokal selfie juga diekstrak menjadi embedding oleh face-service |

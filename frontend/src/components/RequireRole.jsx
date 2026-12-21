@@ -42,7 +42,17 @@ export default function RequireRole({ roles, children }) {
   }
 
   if (!user) return <Navigate to="/" replace state={{ from: location }} />;
-  if (!roles.includes(user.role)) return <Navigate to={homeFor(user.role)} replace />;
+  if (!roles.includes(user.role)) {
+    // Bawa pesan ke dashboard tujuan agar pengguna paham sesinya sudah
+    // berganti peran (mis. satu browser dipakai untuk dua peran sekaligus).
+    return (
+      <Navigate
+        to={homeFor(user.role)}
+        replace
+        state={{ roleNotice: user.role, from: location }}
+      />
+    );
+  }
 
   return children;
 }

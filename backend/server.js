@@ -119,6 +119,45 @@ app.post('/api/events', requireAuth, async (req, res) => {
 });
 
 // ==========================================
+// ENDPOINT: FOTOGRAFER GABUNG ACARA (KODE REFERRAL)
+// ==========================================
+// RLS events hanya mengizinkan SELECT baris acara kepada pemilik atau
+// fotografer yang SUDAH join — jadi fotografer baru tidak bisa mencari
+// acara lewat kode dari browser (selalu "tidak ditemukan" walau kodenya
+// benar). Pencarian & pendaftaran dipindah ke backend (service_role).
+app.post('/api/events/join', requireAuth, async (req, res) => {
+    const photographer_id = req.user.id;
+    const code = String(req.body?.code || '').trim().toUpperCase();
+
+    if (!code) return res.status(400).json({ error: 'Kode referral masih kosong.' });
+
+    // Cari acara berdasarkan kode referral fotografer
+    const { data: event, error: eventError } = await supabase
+        .from('events')
+        .select('id, name')
+        .eq('photographer_code', code)
+        .single();
+
+    if (eventError || !event) {
+        return res.status(404).json({ error: 'Kode referral tidak valid atau tidak ditemukan.' });
+    }
+
+    // Catat keanggotaan (unique constraint -> 23505 bila sudah pernah join)
+    const { error: joinError } = await supabase
+        .from('event_photographers')
+        .insert([{ event_id: event.id, photographer_id }]);
+
+    if (joinError) {
+        if (joinError.code === '23505') {
+            return res.status(409).json({ error: 'Anda sudah bergabung dalam acara ini.' });
+        }
+        return res.status(400).json({ error: joinError.message });
+    }
+
+    res.json({ message: `Berhasil bergabung ke acara "${event.name}".`, data: event });
+});
+
+// ==========================================
 // ENDPOINT: MENGHAPUS ACARA (PEMILIK ACARA)
 // ==========================================
 // Tidak ada policy DELETE di tabel events (RLS), jadi penghapusan lewat
