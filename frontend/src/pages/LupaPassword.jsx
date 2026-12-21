@@ -70,7 +70,7 @@ export default function LupaPassword() {
         </div>
 
         {/* Kembali ke login (W-07) */}
-        <Link to="/" className="sk-link inline-flex items-center gap-1.5 text-sm">
+        <Link to="/login" className="sk-link inline-flex items-center gap-1.5 text-sm">
           <ArrowLeft size={15} strokeWidth={3} />
           Kembali ke login
         </Link>
@@ -102,7 +102,7 @@ export default function LupaPassword() {
               >
                 Kirim Ulang
               </button>
-              <Link to="/" className="sk-link text-sm text-center">
+              <Link to="/login" className="sk-link text-sm text-center">
                 Kembali ke login
               </Link>
             </div>

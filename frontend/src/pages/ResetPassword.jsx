@@ -75,7 +75,7 @@ export default function ResetPassword() {
 
     // Akhiri sesi pemulihan lokal, lalu arahkan ke login
     await supabase.auth.signOut();
-    setTimeout(() => navigate('/'), 1800);
+    setTimeout(() => navigate('/login'), 1800);
   };
 
   // Halaman dibuka tanpa tautan reset (TC-39)
@@ -107,7 +107,7 @@ export default function ResetPassword() {
             <Link to="/lupa-password" className="sk-btn-ghost w-full justify-center">
               Minta Tautan Baru
             </Link>
-            <Link to="/" className="sk-link text-sm">
+            <Link to="/login" className="sk-link text-sm">
               Kembali ke login
             </Link>
           </div>
@@ -195,7 +195,7 @@ export default function ResetPassword() {
         )}
 
         <div className="text-center">
-          <Link to="/" className="sk-link text-sm">
+          <Link to="/login" className="sk-link text-sm">
             Kembali ke login
           </Link>
         </div>

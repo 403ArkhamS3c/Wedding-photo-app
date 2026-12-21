@@ -13,6 +13,14 @@ tersedia sebagai jalur utama dan cadangan. Lihat
 
 ## Fitur
 
+**Landing Page** (`/`)
+- Halaman pengenalan nikahKu: hero split, tiga fitur, tiga langkah, CTA, footer
+- Tombol "Masuk sebagai Fotografer" → `/login?role=fotografer`; "Temukan Foto Saya"
+  → memasukkan kode tamu langsung menuju halaman registrasi; tautan pemilik acara
+  di footer → `/login`
+- Responsive (hamburger di layar kecil), animasi fade-in ringan, font Plus
+  Jakarta Sans; logo & palet warna khas nikahKu
+
 **Pemilik Acara** (`/pemilik`)
 - Membuat acara, mendapatkan **kode tamu** & **kode fotografer**
 - Melihat statistik: jumlah tamu, jumlah foto, foto yang sudah diproses
@@ -107,9 +115,10 @@ pemilihan manual oleh tamu. Lihat bagian [Deploy (Vercel)](#deploy-vercel).
 
 ```
 wedding-photo-app/
-├── frontend/          # React app (src/pages: 8 halaman)
+├── frontend/          # React app (src/pages: 9 halaman)
 │   ├── public/cascades/       # file Haar cascade (deteksi kotak wajah)
-│   ├── src/components/        # Brand (slot logo+nama), Field, Toast, RequireRole (guard rute)
+│   ├── public/logo-nikahku.jpeg # logo brand nikahKu (landing)
+│   ├── src/components/        # Brand (slot logo+nama), Field, Toast, RequireRole (guard rute), Reveal (fade-in landing)
 │   ├── src/lib/auth.js        # sumber kebenaran sesi/peran (login konsisten)
 │   ├── src/utils/faceDetect.js # klien deteksi wajah (worker + cadangan)
 │   └── src/utils/faceDetect.worker.js # Web Worker deteksi Haar cascade
@@ -333,7 +342,8 @@ Catatan:
 
 | Rute | Halaman | Keterangan |
 |---|---|---|
-| `/` | Login | tab pemilik / fotografer, link lupa password |
+| `/` | Landing | halaman pengenalan nikahKu (hero, fitur, tiga langkah, CTA) |
+| `/login` | Login | tab pemilik / fotografer, link lupa password; bisa diakses dengan `?role=fotografer` |
 | `/lupa-password` | LupaPassword | kirim tautan reset (pesan generik) |
 | `/reset-password` | ResetPassword | form sandi baru, 8+ karakter & harus sama |
 | `/pemilik` | PemilikDashboard | dashboard pemilik acara — dijaga sesi + peran |

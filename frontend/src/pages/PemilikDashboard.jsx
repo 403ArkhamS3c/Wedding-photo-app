@@ -54,7 +54,7 @@ export default function PemilikDashboard() {
     const user = await getAuthUser();
 
     if (!user) {
-      window.location.href = '/';
+      window.location.href = '/login';
       return;
     }
 
@@ -171,7 +171,7 @@ export default function PemilikDashboard() {
       /* sesi mungkin sudah berakhir — tetap bersihkan lokal */
     }
     localStorage.clear();
-    window.location.href = '/';
+    window.location.href = '/login';
   };
 
   // Hapus acara milik pemilik (via backend; data turunan ikut terhapus)

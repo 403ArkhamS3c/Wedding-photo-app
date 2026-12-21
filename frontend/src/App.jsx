@@ -1,4 +1,5 @@
 import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
+import Landing from './pages/Landing';
 import Login from './pages/Login';
 import PemilikDashboard from './pages/PemilikDashboard';
 import FotograferDashboard from './pages/FotograferDashboard';
@@ -13,7 +14,9 @@ function App() {
     <Router>
       <div className="min-h-screen font-sans">
         <Routes>
-          <Route path="/" element={<Login />} />
+          {/* Landing page (pintu masuk) — halaman login pindah ke /login */}
+          <Route path="/" element={<Landing />} />
+          <Route path="/login" element={<Login />} />
           {/* Dashboard dijaga sesi + peran (admin ikut melihat dashboard pemilik
               karena aplikasi tidak punya halaman /admin) */}
           <Route

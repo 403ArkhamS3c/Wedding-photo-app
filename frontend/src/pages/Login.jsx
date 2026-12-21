@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { Lock, Mail, User } from 'lucide-react';
 import { useToast, readSakugaValue } from '../lib/controls';
 import Toast from '../components/Toast';
@@ -16,6 +16,13 @@ export default function Login() {
   const [role, setRole] = useState('pemilik_acara');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+
+  // Landing page bisa mengarahkan ke sini dengan ?role=fotografer supaya
+  // pilihan peran sudah terisi (hanya pre-fill UI — alur login tidak berubah)
+  const [searchParams] = useSearchParams();
+  useEffect(() => {
+    if (searchParams.get('role') === 'fotografer') setRole('fotografer');
+  }, [searchParams]);
 
   // Ref input: nilai dibaca saat submit
   const nameRef = useRef(null);

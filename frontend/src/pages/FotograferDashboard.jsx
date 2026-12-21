@@ -56,7 +56,7 @@ export default function FotograferDashboard() {
     const user = await getAuthUser();
 
     if (!user) {
-      window.location.href = '/';
+      window.location.href = '/login';
       return;
     }
 
@@ -106,7 +106,7 @@ export default function FotograferDashboard() {
     setJoinError('');
     const { data: { session } } = await supabase.auth.getSession();
     if (!session) {
-      window.location.href = '/';
+      window.location.href = '/login';
       return;
     }
     const code = readSakugaValue(refCodeRef).trim().toUpperCase();
@@ -489,7 +489,7 @@ export default function FotograferDashboard() {
             /* sesi mungkin sudah berakhir — tetap bersihkan lokal */
           }
           localStorage.clear();
-          window.location.href = '/';
+          window.location.href = '/login';
         }}
         onCancel={() => setShowLogout(false)}
       />

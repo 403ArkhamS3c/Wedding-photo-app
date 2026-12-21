@@ -529,3 +529,40 @@ body {
     transition: none;
   }
 }
+
+/* ============================================================
+   LANDING PAGE (src/pages/Landing.jsx) — font & animasi khusus
+   halaman ini; halaman aplikasi lama tidak terpengaruh.
+   ============================================================ */
+html {
+  scroll-behavior: smooth;
+}
+
+.lp-font {
+  font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+}
+
+.lp-reveal {
+  opacity: 0;
+  transform: translateY(12px);
+  transition:
+    opacity 0.55s ease,
+    transform 0.55s ease;
+}
+
+.lp-reveal-in {
+  opacity: 1;
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .lp-reveal {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+}
