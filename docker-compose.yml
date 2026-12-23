@@ -1,0 +1,58 @@
+# Mode PENGEMBANGAN — hot-reload, menggantikan tiga terminal:
+#
+#   docker compose up
+#
+# lalu buka http://localhost:5173
+# (face-service :8000 · backend :5000 · frontend :5173 — port sama persis
+#  dengan cara manual, jadi catatan lama tetap berlaku)
+#
+# Persiapan sekali jalan bila file env belum ada:
+#   cp backend/.env.example backend/.env      # isi kunci Supabase
+#   cp frontend/.env.example frontend/.env    # isi kunci Supabase
+#
+# Setelah package.json salah satu layanan berubah: docker compose build
+# (dependensi dipasang saat build, bukan tiap kontainer start).
+
+services:
+  face-service:
+    build: ./face-service
+    init: true
+    ports:
+      - "8000:8000"
+
+  backend:
+    build: ./backend
+    init: true
+    command: npm run dev # nodemon → ikut memantau perubahan kode
+    environment:
+      PORT: "5000"
+      # Nilai environment selalu menang atas env_file: backend harus
+      # mencari face-service di jaringan container (bukan localhost)
+      FACE_SERVICE_URL: http://face-service:8000
+    env_file:
+      - ./backend/.env
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./backend:/app # kode di-mount agar hot-reload jalan
+      - /app/node_modules # dependensi milik container, bukan host
+    depends_on:
+      - face-service
+
+  frontend:
+    build:
+      context: ./frontend
+      target: deps # image berisi node_modules (tanpa tahap build)
+    init: true
+    command: npm run dev -- --host 0.0.0.0 --port 5173
+    environment:
+      VITE_API_URL: http://localhost:5000/api
+    env_file:
+      - ./frontend/.env
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    depends_on:
+      - backend

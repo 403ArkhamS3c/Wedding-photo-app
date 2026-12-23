@@ -33,8 +33,19 @@ tersedia sebagai jalur utama dan cadangan. Lihat
   backend membuat thumbnail crop-nya
 
 **Tamu** (tanpa akun)
-- Registrasi di `/tamu/:kodeTamu` — isi nama, ambil selfie lewat **kamera
-  langsung (live cam)** atau unggah berkas, setuju penyimpanan foto selfie
+- Registrasi di `/tamu/:kodeTamu` — halaman menampilkan **nama acara &
+  foto fotografer secara otomatis** (endpoint `GET /api/guests/event-preview`):
+  - fotografer **sudah** mengunggah foto → grid foto acara tampil di atas
+    form, **selfie wajib** (identitas & pencocokan tetap tersedia);
+  - fotografer **belum** mengunggah foto → muncul ajakan "jadilah yang
+    pertama", **selfie jadi opsional** dan tamu **wajib mengunggah minimal
+    satu foto** — selfie pun dihitung dan dijadikan foto acara pertama
+- **Foto tamu masuk galeri acara tanpa pernah menimpa foto yang sudah ada**:
+  nama berkas selalu unik (`guest_<waktu>_<acak>_…`), backend tidak pernah
+  memanggil hapus/overwrite, dan `uploaded_by = NULL` menandai foto milik
+  tamu — foto fotografer & foto tamu hidup berdampingan
+- Isi nama, ambil selfie lewat **kamera langsung (live cam)** atau unggah
+  berkas, setuju penyimpanan foto, lalu foto pilihan tampil di galeri
 - Galeri pribadi di `/gallery?token=...` — grid crop wajah dari seluruh foto
   acara; **klik wajah Anda** untuk menambahkan foto ke galeri (bisa juga
   membatalkan pilihan)
@@ -110,12 +121,14 @@ pemilihan manual oleh tamu. Lihat bagian [Deploy (Vercel)](#deploy-vercel).
 | Database & Auth | Supabase (PostgreSQL + **pgvector** + RLS) |
 | Pencocokan | Cosine similarity via fungsi `match_face()` (pgvector `<=>`), ambang `MATCH_THRESHOLD` |
 | Storage | Supabase Storage, bucket `event-photos` (publik) & `guest-selfies` (privat) |
+| Docker | Docker & Docker Compose (opsional) — menjalankan ketiga layanan dalam satu perintah |
 
 ## Struktur Folder
 
 ```
 wedding-photo-app/
 ├── frontend/          # React app (src/pages: 9 halaman)
+│   ├── Dockerfile & nginx.conf # image frontend (build + nginx) untuk compose
 │   ├── public/cascades/       # file Haar cascade (deteksi kotak wajah)
 │   ├── public/logo-nikahku.jpeg # logo brand nikahKu (landing)
 │   ├── src/components/        # Brand (slot logo+nama), Field, Toast, RequireRole (guard rute), Reveal (fade-in landing)
@@ -124,11 +137,16 @@ wedding-photo-app/
 │   └── src/utils/faceDetect.worker.js # Web Worker deteksi Haar cascade
 ├── backend/           # Express: upload foto, registrasi tamu, pilihan foto
 │   ├── server.js
+│   ├── Dockerfile & .dockerignore # image backend untuk compose
+│   ├── .env.example          # salin jadi .env (kunci Supabase)
 │   └── buat-akun-dummy.sh    # script buat akun uji
 ├── face-service/      # FastAPI + DeepFace (MODE LOKAL saja)
 │   ├── app.py                # POST /encode & POST /detect-multiple
+│   ├── Dockerfile            # image face-service (model diunduh saat build)
 │   ├── requirements.txt      # deepface, fastapi, onnxruntime, ...
 │   └── .venv/                # virtualenv (di-ignore git)
+├── docker-compose.yml        # mode dev: ketiga layanan + hot-reload
+├── docker-compose.prod.yml   # mode siap-jalan: nginx + node + face-service
 ├── database/
 │   ├── schema.sql                   # ekspor skema Supabase (tabel, RLS, bucket)
 │   ├── migrasi-tanpa-ai.sql         # migrasi 1: tabel thumbnail photo_faces
@@ -211,6 +229,35 @@ Buka **http://localhost:5173**
 > otomatisnya yang dilewati (registrasi & unggah tidak pernah gagal karena
 > face-service). `npm run face` di folder `backend` juga bisa dipakai untuk
 > menjalankan face-service tanpa mengaktifkan venv manual.
+
+### 3. Alternatif — semua layanan lewat Docker (satu perintah)
+
+Tidak ingin membuka tiga terminal? Dengan **Docker** terpasang (Linux,
+macOS, atau Windows + WSL2/Docker Desktop):
+
+```bash
+# Sekali jalan — salin lalu isi file env:
+cp backend/.env.example backend/.env      # kunci Supabase
+cp frontend/.env.example frontend/.env    # kunci Supabase + branding
+
+# Mode pengembangan (hot-reload, port sama: 5173 / 5000 / 8000)
+docker compose up
+
+# Atau mode siap-jalan tanpa hot-reload (frontend sudah di-build + nginx)
+docker compose -f docker-compose.prod.yml up --build
+```
+
+Buka **http://localhost:5173**. Catatan:
+
+- Port sama persis dengan cara manual, jadi seluruh langkah uji di README
+  tetap berlaku; `FACE_SERVICE_URL` diatur otomatis ke `http://face-service:8000`
+  di dalam jaringan container.
+- Build pertama face-service **butuh internet** (model wajah diunduh saat
+  build) dan memakan waktu — hasilnya sudah tertanam di image.
+- Setelah `package.json` salah satu layanan berubah, jalankan ulang
+  `docker compose build` (dependensi dipasang saat build, bukan saat start).
+- Cara manual (tiga terminal) tetap didukung penuh untuk yang tidak memakai
+  Docker.
 
 ## Cara Kerja Pencocokan
 
@@ -348,7 +395,7 @@ Catatan:
 | `/reset-password` | ResetPassword | form sandi baru, 8+ karakter & harus sama |
 | `/pemilik` | PemilikDashboard | dashboard pemilik acara — dijaga sesi + peran |
 | `/fotografer` | FotograferDashboard | gabung acara + unggah foto — dijaga sesi + peran |
-| `/tamu/:guestCode` | RegistrasiTamu | registrasi tamu + selfie |
+| `/tamu/:guestCode` | RegistrasiTamu | registrasi tamu — preview foto acara + selfie/foto fleksibel |
 | `/gallery?token=...` | GaleriTamu | galeri privat tamu (pilih & lihat foto) |
 
 ## Endpoint
@@ -366,7 +413,8 @@ Supabase; tanpa token → `401`. Endpoint bertanda **token galeri** menerima
 | POST | `/api/events/join` | fotografer bergabung ke acara via kode referral — **JWT wajib**; pencarian kode dilakukan di backend (service_role) karena RLS menyembunyikan acara dari fotografer yang belum join |
 | DELETE | `/api/events/:id` | hapus acara — **JWT wajib** + wajib pemilik; data turunan ikut terhapus |
 | POST | `/api/profiles/ensure` | buat baris profil saat login pertama — **JWT wajib** |
-| POST | `/api/guests/register` | registrasi tamu (multipart, field `selfie`) — publik, divalidasi `guest_code`; pada mode lokal selfie juga diekstrak menjadi embedding oleh face-service |
+| GET | `/api/guests/event-preview` | pratinjau acara untuk halaman registrasi (query `code`) — publik: nama acara, apakah fotografer sudah unggah foto, maks 6 URL foto |
+| POST | `/api/guests/register` | registrasi tamu (multipart: `selfie` opsional + `photo` maks 5) — publik, divalidasi `guest_code`; minimal satu berkas wajib; pada mode lokal selfie diekstrak menjadi embedding; foto tamu masuk galeri dengan `uploaded_by = NULL` (tidak pernah menimpa foto lama) |
 | POST | `/api/photos/upload` | unggah foto (multipart: `photos` maks. 50 file + `faces` JSON koordinat wajah) — **JWT wajib**; pada mode lokal foto dikirim ke face-service untuk pencocokan otomatis di latar belakang |
 | POST | `/api/gallery/claim` | tamu memilih foto masuk galerinya — **token galeri** |
 | DELETE | `/api/gallery/claim` | tamu mengeluarkan foto dari galerinya — **token galeri** |

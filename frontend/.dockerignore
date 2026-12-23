@@ -1,0 +1,5 @@
+node_modules
+dist
+npm-debug.log*
+.vercel
+# .env TIDAK dikecualikan: kunci Supabase (VITE_*) dibutuhkan saat build

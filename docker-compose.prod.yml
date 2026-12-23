@@ -1,0 +1,43 @@
+# Mode SIAP JALAN — tanpa hot-reload, untuk mesin lain (mis. klien/Windows):
+#
+#   docker compose -f docker-compose.prod.yml up --build
+#
+# lalu buka http://localhost:5173
+#   frontend → nginx (hasil build statis)
+#   backend  → node server.js
+#   face-service → DeepFace (pra-unduh saat build; build pertama lama & butuh internet)
+#
+# Persiapan sama dengan mode dev:
+#   cp backend/.env.example backend/.env      # isi kunci Supabase
+#   cp frontend/.env.example frontend/.env    # isi kunci Supabase
+
+services:
+  face-service:
+    build: ./face-service
+    init: true
+    ports:
+      - "8000:8000"
+
+  backend:
+    build: ./backend
+    init: true
+    environment:
+      PORT: "5000"
+      FACE_SERVICE_URL: http://face-service:8000
+    env_file:
+      - ./backend/.env
+    ports:
+      - "5000:5000"
+    depends_on:
+      - face-service
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        # URL backend dipaksa ke localhost karena frontend & backend
+        # berjalan di mesin yang sama lewat docker compose
+        VITE_API_URL: http://localhost:5000/api
+    init: true
+    ports:
+      - "5173:80" # buka http://localhost:5173
