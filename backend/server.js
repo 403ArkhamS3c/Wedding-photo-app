@@ -33,8 +33,13 @@ async function requireAuth(req, res, next) {
     next();
 }
 
-// Konfigurasi multer untuk menyimpan file sementara di memori (RAM)
-const upload = multer({ storage: multer.memoryStorage() });
+// Konfigurasi multer untuk menyimpan file sementara di memori (RAM).
+// fileSize4 MB per berkas meniru kenyataan di Vercel (badan request
+// maksimum 4,5 MB) supaya pesan galat jelas, bukan 413 halaman bawaan.
+const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 4 * 1024 * 1024 },
+});
 
 // Inisialisasi Supabase Client (Service Role Key untuk akses penuh bypass RLS)
 const supabase = createClient(
@@ -204,31 +209,95 @@ app.delete('/api/events/:id', async (req, res) => {
 });
 
 // ==========================================
+// ENDPOINT: PRATINJAU ACARA (HALAMAN REGISTRASI TAMU)
+// ==========================================
+// Halaman /tamu/:kode perlu tahu nama acara dan apakah fotografer sudah
+// mengunggah foto, agar bisa menampilkan grid foto acara (bila ada) atau
+// mendorong tamu mengunggah foto pertama (bila belum). Publik seperti
+// registrasi — cukup kode tamu yang dibagikan. Endpoint ini HANYA membaca;
+// tidak pernah menulis maupun menghapus apa pun.
+
+// URL publik file di bucket event-photos (dipakai halaman registrasi)
+function eventPhotoUrl(path) {
+    return supabase.storage.from('event-photos').getPublicUrl(path).data.publicUrl;
+}
+
+app.get('/api/guests/event-preview', async (req, res) => {
+    const code = String(req.query.code || '').trim();
+    if (!code) return res.status(400).json({ error: 'Kode tamu wajib diisi' });
+
+    const { data: event, error: eventError } = await supabase
+        .from('events')
+        .select('id, name')
+        .eq('guest_code', code)
+        .single();
+    if (eventError || !event) return res.status(404).json({ error: 'Kode tamu tidak valid' });
+
+    // Maks enam foto terbaru; thumbnail (photo_faces) dipakai bila sudah ada,
+    // foto utuh dipakai sebagai cadangan — sama seperti galeri tamu.
+    const { data: photos } = await supabase
+        .from('photos')
+        .select('id, photo_path, photo_faces(image_path)')
+        .eq('event_id', event.id)
+        .order('created_at', { ascending: false })
+        .limit(6);
+
+    const list = (photos || []).map((p) => {
+        const thumb = p.photo_faces && p.photo_faces[0];
+        return eventPhotoUrl(thumb ? thumb.image_path : p.photo_path);
+    });
+
+    res.json({ name: event.name, has_photos: list.length > 0, photos: list });
+});
+
+// ==========================================
 // ENDPOINT: REGISTRASI TAMU
 // ==========================================
-// Tamu mendaftar dengan nama + selfie. Selfie disimpan sebagai foto
-// identitas di bucket privat. Pada mode lokal (FACE_SERVICE_URL di-set),
-// selfie juga diekstrak menjadi vektor embedding oleh face-service dan
-// disimpan di guest_faces untuk pencocokan otomatis; tanpa face-service,
-// tamu tetap memilih foto sendiri di galeri. Tamu menerima tautan galeri
-// pribadi lewat access_token.
-app.post('/api/guests/register', upload.single('selfie'), async (req, res) => {
+// Tamu mendaftar dengan nama + minimal satu berkas gambar: selfie ATAU
+// foto acara (boleh keduanya). Selfie disimpan sebagai foto identitas di
+// bucket privat; pada mode lokal (FACE_SERVICE_URL di-set) selfie juga
+// diekstrak menjadi vektor embedding oleh face-service dan disimpan di
+// guest_faces untuk pencocokan otomatis. Foto acara tamu masuk bucket
+// event-photos + tabel photos dengan uploaded_by = NULL sehingga langsung
+// tampil di galeri acara — dengan jaminan tidak pernah menimpa foto yang
+// sudah ada (nama berkas unik, tanpa panggilan hapus/overwrite).
+// Tamu menerima tautan galeri pribadi lewat access_token.
+app.post('/api/guests/register', upload.fields([
+    { name: 'selfie', maxCount: 1 },
+    { name: 'photo', maxCount: 5 },
+]), async (req, res) => {
     const { guest_code, name } = req.body;
-    const file = req.file;
+    const selfie = (req.files && req.files.selfie && req.files.selfie[0]) || null;
+    const guestPhotos = (req.files && req.files.photo) || [];
 
-    if (!file) return res.status(400).json({ error: 'Selfie wajib diunggah' });
+    if (!name || !String(name).trim()) {
+        return res.status(400).json({ error: 'Nama lengkap wajib diisi' });
+    }
+    if (!selfie && guestPhotos.length === 0) {
+        return res.status(400).json({ error: 'Selfie atau foto wajib diunggah' });
+    }
+    if (guestPhotos.length > 5) {
+        return res.status(400).json({ error: 'Maksimal 5 foto per pendaftaran' });
+    }
 
     try {
         // 1. Validasi kode tamu yang dimasukkan
         const { data: event, error: eventError } = await supabase
             .from('events')
-            .select('id')
+            .select('id, name')
             .eq('guest_code', guest_code)
             .single();
 
         if (eventError || !event) {
             return res.status(404).json({ error: 'Kode tamu tidak valid' });
         }
+
+        // 1b. Jumlah foto acara yang sudah ada — menentukan apakah selfie
+        //     tamu (tanpa foto lain) ikut dijadikan foto acara pertama.
+        const { count: photoCount } = await supabase
+            .from('photos')
+            .select('id', { count: 'exact', head: true })
+            .eq('event_id', event.id);
 
         // 2. (Mode lokal) Ekstraksi embedding wajah lewat face-service
         //    (POST /encode → DeepFace ArcFace). Dijalankan SEBELUM menulis
@@ -237,8 +306,8 @@ app.post('/api/guests/register', upload.single('selfie'), async (req, res) => {
         //    Bila service tidak terjangkau → lanjut TANPA embedding
         //    (pencocokan manual tetap tersedia); unggahan tidak gagal.
         let embedding = null;
-        if (FACE_SERVICE_URL) {
-            const enc = await callFaceService('/encode', 'selfie', file.buffer, file.originalname, 60000);
+        if (selfie && FACE_SERVICE_URL) {
+            const enc = await callFaceService('/encode', 'selfie', selfie.buffer, selfie.originalname, 60000);
             if (enc.ok && enc.data && Array.isArray(enc.data.embedding)) {
                 embedding = enc.data.embedding;
             } else if (enc.http >= 400 && enc.http < 500) {
@@ -251,12 +320,15 @@ app.post('/api/guests/register', upload.single('selfie'), async (req, res) => {
         }
 
         // 3. Simpan selfie ke Supabase Storage (bucket privat 'guest-selfies')
-        const filePath = `${event.id}/${Date.now()}_${file.originalname}`;
-        const { error: uploadError } = await supabase.storage
-            .from('guest-selfies')
-            .upload(filePath, file.buffer, { contentType: file.mimetype });
+        let filePath = null;
+        if (selfie) {
+            filePath = `${event.id}/${Date.now()}_${selfie.originalname}`;
+            const { error: uploadError } = await supabase.storage
+                .from('guest-selfies')
+                .upload(filePath, selfie.buffer, { contentType: selfie.mimetype });
 
-        if (uploadError) throw uploadError;
+            if (uploadError) throw uploadError;
+        }
 
         // 4. Buat token akses pribadi untuk tamu membuka galerinya nanti[cite: 11]
         const access_token = Math.random().toString(36).substring(2) + Date.now().toString(36);
@@ -266,7 +338,7 @@ app.post('/api/guests/register', upload.single('selfie'), async (req, res) => {
             .from('guests')
             .insert([{
                 event_id: event.id,
-                name,
+                name: String(name).trim(),
                 access_token,
                 consent_at: new Date().toISOString()
             }])
@@ -278,7 +350,7 @@ app.post('/api/guests/register', upload.single('selfie'), async (req, res) => {
         //    Best effort: bila tabel belum ada (migrasi belum dijalankan)
         //    registrasi TETAP sukses — hanya pencocokan otomatisnya yang
         //    menunggu migrasi database/migrasi-face-recognition.sql.
-        if (embedding) {
+        if (embedding && filePath) {
             const { error: faceError } = await supabase
                 .from('guest_faces')
                 .insert([{
@@ -291,11 +363,88 @@ app.post('/api/guests/register', upload.single('selfie'), async (req, res) => {
             }
         }
 
+        // 7. Foto acara dari tamu → bucket event-photos + tabel photos.
+        //    ANTI-TIMPA (jaminan eksplisit):
+        //      • nama berkas selalu unik (`guest_<waktu>_<acak>_nama`) —
+        //        tidak pernah memakai nama yang sudah ada di storage;
+        //      • endpoint ini tidak memanggil remove/overwrite apa pun;
+        //      • baris photos milik fotografer tidak disentuh — foto tamu
+        //        dan foto fotografer hidup berdampingan.
+        //    uploaded_by = NULL menandai "milik tamu" tanpa migrasi skema.
+        //    Bila fotografer belum mengunggah foto sama sekali (photoCount
+        //    0) dan tamu tidak membawa foto lain, selfie-nya ikut dijadikan
+        //    foto acara pertama agar galeri tetap terisi.
+        let addedPhotos = 0;
+        const galleryFiles = guestPhotos.length > 0
+            ? guestPhotos
+            : (selfie && !photoCount ? [selfie] : []);
+
+        if (galleryFiles.length > 0) {
+            const saved = [];
+            for (const f of galleryFiles) {
+                const safeName = (String(f.originalname || 'foto.jpg').replace(/[^\w.\-]+/g, '_').slice(-80)) || 'foto.jpg';
+                const photoPath = `${event.id}/guest_${Date.now()}_${Math.random().toString(36).slice(2, 8)}_${safeName}`;
+                const { error } = await supabase.storage
+                    .from('event-photos')
+                    .upload(photoPath, f.buffer, { contentType: f.mimetype });
+                if (!error) saved.push({ photoPath, file: f });
+            }
+
+            if (saved.length > 0) {
+                const { data: photoRows, error: insertError } = await supabase
+                    .from('photos')
+                    .insert(saved.map((s) => ({
+                        event_id: event.id,
+                        uploaded_by: null, // NULL = foto milik tamu
+                        photo_path: s.photoPath,
+                        processed: false,
+                    })))
+                    .select('id, photo_path');
+
+                if (insertError) {
+                    console.error('Gagal mencatat foto tamu:', insertError.message);
+                } else {
+                    const idByPath = {};
+                    (photoRows || []).forEach((r) => { idByPath[r.photo_path] = r.id; });
+
+                    // Thumbnail foto utuh (sama seperti milik fotografer)
+                    const faceRows = [];
+                    const doneIds = [];
+                    await Promise.all(saved.map(async (s) => {
+                        const photoId = idByPath[s.photoPath];
+                        if (!photoId) return;
+                        doneIds.push(photoId);
+                        try {
+                            const thumbPath = `${event.id}/${photoId}_f0.jpg`;
+                            const thumb = await wholePhotoThumb(s.file.buffer);
+                            const { error: upErr } = await supabase.storage
+                                .from('event-photos')
+                                .upload(thumbPath, thumb, { contentType: 'image/jpeg' });
+                            if (!upErr) faceRows.push({ photo_id: photoId, image_path: thumbPath, kind: 'photo' });
+                        } catch (err) {
+                            console.error('Gagal membuat thumbnail foto tamu:', err.message);
+                        }
+                    }));
+
+                    if (faceRows.length > 0) {
+                        const { error: faceError } = await supabase.from('photo_faces').insert(faceRows);
+                        if (faceError) console.error('photo_faces (foto tamu) gagal disimpan:', faceError.message);
+                    }
+                    if (doneIds.length > 0) {
+                        await supabase.from('photos').update({ processed: true }).in('id', doneIds);
+                    }
+                    addedPhotos = (photoRows || []).length;
+                }
+            }
+        }
+
         // Berhasil dan tautan pribadi diberikan[cite: 15]
         res.json({
             message: 'Registrasi berhasil',
             access_token,
-            gallery_url: `/gallery?token=${access_token}`
+            gallery_url: `/gallery?token=${access_token}`,
+            event_name: event.name,
+            photos_added: addedPhotos
         });
 
     } catch (error) {
@@ -635,6 +784,23 @@ app.post('/api/profiles/ensure', async (req, res) => {
         .single();
     if (error) return res.status(500).json({ error: error.message });
     res.json({ message: 'Profil dibuat', data });
+});
+
+// ==========================================
+// PENANGANI GALAT MIDDLEWARE (multer dsb.)
+// ==========================================
+// Galat multer (berkas > 4 MB, jumlah berkas melebihi batas field) harus
+// berbalik sebagai JSON 400 — bukan halaman error HTML bawaan Express yang
+// tidak bisa dibaca frontend.
+app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
+    if (err && err.name === 'MulterError') {
+        const msg = err.code === 'LIMIT_FILE_SIZE'
+            ? 'Ukuran satu foto melebihi 4 MB.'
+            : 'Berkas foto tidak valid (terlalu banyak atau salah tipe).';
+        return res.status(400).json({ error: msg });
+    }
+    console.error('Galat tak terduga:', err);
+    res.status(500).json({ error: 'Terjadi kesalahan pada server.' });
 });
 
 // ==========================================

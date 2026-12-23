@@ -1,21 +1,32 @@
 import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Camera, Upload, CheckCircle2, ShieldCheck, X } from 'lucide-react';
+import { Camera, Upload, CheckCircle2, ShieldCheck, X, Images, ImagePlus } from 'lucide-react';
 import { useToast, readSakugaValue } from '../lib/controls';
 import Toast from '../components/Toast';
 import Field from '../components/Field';
 import Brand from '../components/Brand';
 import { API_URL } from '../lib/api';
+import { compressImages } from '../utils/compressImage';
+
+const MAX_EVENT_PHOTOS = 5;
+// Batas gabungan berkas yang dikirim: backend di Vercel menerima badan
+// request maksimal 4,5 MB, jadi total dijaga di bawah 4 MB.
+const MAX_TOTAL_BYTES = 4 * 1024 * 1024;
 
 export default function RegistrasiTamu() {
   const { guestCode } = useParams();
   const navigate = useNavigate();
 
-  // Info acara (untuk sementara memakai nama generik; bisa diganti query asli)
-  const eventInfo = { name: 'Acara Pernikahan', guestCode };
+  // Info acara dari backend: nama asli + apakah fotografer sudah unggah foto
+  const [eventInfo, setEventInfo] = useState({ name: 'Acara Pernikahan', hasPhotos: false, photos: [] });
+  const [previewLoading, setPreviewLoading] = useState(true);
   const [consent, setConsent] = useState(false);
   const [file, setFile] = useState(null);
   const [preview, setPreview] = useState(null);
+
+  // Foto acara pilihan tamu (opsional bila fotografer sudah unggah foto)
+  const [photoFiles, setPhotoFiles] = useState([]);
+  const [photoPreviews, setPhotoPreviews] = useState([]);
 
   // State kamera langsung (live cam)
   const [camOpen, setCamOpen] = useState(false);
@@ -41,6 +52,44 @@ export default function RegistrasiTamu() {
     }
   }, [errorMsg]);
 
+  // Muat info acara (nama + foto fotografer) begitu kode tamu diketahui.
+  // Hasilnya menentukan cabang tampilan: grid foto fotografer bila sudah
+  // ada unggahan, atau dorongan untuk unggah foto pertama bila belum.
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const response = await fetch(
+          `${API_URL}/guests/event-preview?code=${encodeURIComponent(guestCode)}`
+        );
+        const result = await response.json();
+        if (!alive) return;
+        if (response.ok) {
+          setEventInfo({
+            name: result.name || 'Acara Pernikahan',
+            hasPhotos: !!result.has_photos,
+            photos: Array.isArray(result.photos) ? result.photos : [],
+          });
+        } else if (response.status === 404) {
+          setErrorMsg('Kode tamu tidak valid. Periksa lagi tautan undangan Anda.');
+        }
+      } catch {
+        // Backend belum terjangkau — tampilan netral tanpa preview;
+        // pengiriman form tetap dicoba (respons error muncul sendiri)
+      } finally {
+        if (alive) setPreviewLoading(false);
+      }
+    })();
+    return () => { alive = false; };
+  }, [guestCode]);
+
+  // Pratinjau mini foto acara terpilih; URL dicabut saat daftar berubah
+  useEffect(() => {
+    const urls = photoFiles.map((f) => URL.createObjectURL(f));
+    setPhotoPreviews(urls);
+    return () => urls.forEach((u) => URL.revokeObjectURL(u));
+  }, [photoFiles]);
+
   const handleFileChange = (e) => {
     const selected = e.target.files[0];
     if (selected) {
@@ -50,6 +99,25 @@ export default function RegistrasiTamu() {
     }
     // reset supaya file yang sama bisa dipilih lagi
     e.target.value = '';
+  };
+
+  // Tambahkan foto acara (boleh lebih dari satu, maks 5)
+  const handlePhotoChange = async (e) => {
+    const picked = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (picked.length === 0) return;
+    setErrorMsg('');
+    try {
+      // Dikecilkan dulu (maks 1920 px, JPEG 82%) seperti unggahan fotografer
+      const compressed = await compressImages(picked);
+      setPhotoFiles((prev) => [...prev, ...compressed].slice(0, MAX_EVENT_PHOTOS));
+    } catch {
+      setErrorMsg('Foto gagal dibaca. Coba berkas gambar lain.');
+    }
+  };
+
+  const removePhoto = (index) => {
+    setPhotoFiles((prev) => prev.filter((_, i) => i !== index));
   };
 
   // ---- Kamera langsung (live cam) ----------------------------------------
@@ -127,17 +195,32 @@ export default function RegistrasiTamu() {
     const name = readSakugaValue(nameRef).trim();
 
     if (!consent) {
-      setErrorMsg('Anda harus menyetujui penyimpanan foto selfie Anda.');
+      setErrorMsg('Anda harus menyetujui penyimpanan foto Anda.');
       show('Centang persetujuan dulu ya!');
-      return;
-    }
-    if (!file) {
-      setErrorMsg('Silakan ambil selfie atau pilih berkas gambar.');
-      show('Selfie belum dipilih.');
       return;
     }
     if (!name) {
       setErrorMsg('Nama lengkap wajib diisi.');
+      return;
+    }
+    // Cabang A (fotografer sudah unggah foto): selfie wajib agar identitas
+    // & pencocokan tetap tersedia. Cabang B (belum ada foto): selfie boleh
+    // dilewati, tapi minimal satu foto wajib ada — selfie pun dihitung dan
+    // akan dijadikan foto acara pertama oleh backend.
+    if (eventInfo.hasPhotos) {
+      if (!file) {
+        setErrorMsg('Silakan ambil selfie atau pilih berkas gambar.');
+        show('Selfie belum dipilih.');
+        return;
+      }
+    } else if (!file && photoFiles.length === 0) {
+      setErrorMsg('Fotografer belum mengunggah foto — unggah minimal satu foto Anda.');
+      show('Foto belum dipilih.');
+      return;
+    }
+    const totalBytes = photoFiles.reduce((n, f) => n + f.size, 0) + (file ? file.size : 0);
+    if (totalBytes > MAX_TOTAL_BYTES) {
+      setErrorMsg('Total foto terlalu besar (maks 4 MB). Kurangi jumlah atau ukuran foto.');
       return;
     }
 
@@ -147,7 +230,8 @@ export default function RegistrasiTamu() {
     const formData = new FormData();
     formData.append('guest_code', guestCode);
     formData.append('name', name);
-    formData.append('selfie', file);
+    if (file) formData.append('selfie', file);
+    photoFiles.forEach((f) => formData.append('photo', f));
 
     try {
       const response = await fetch(`${API_URL}/guests/register`, {
@@ -159,7 +243,7 @@ export default function RegistrasiTamu() {
 
       if (response.ok) {
         setSuccessData(result);
-        show('Pendaftaran berhasil! Selamat datang.');
+        show(result.photos_added > 0 ? 'Pendaftaran berhasil! Foto Anda masuk galeri.' : 'Pendaftaran berhasil! Selamat datang.');
       } else {
         setErrorMsg(result.error || 'Registrasi gagal. Silakan coba lagi.');
       }
@@ -188,6 +272,11 @@ export default function RegistrasiTamu() {
               Data pendaftaran Anda tersimpan. Buka galeri pribadi untuk memilih
               foto-foto Anda kapan saja.
             </p>
+            {successData.photos_added > 0 && (
+              <p className="text-sm text-acc font-semibold mt-2">
+                {successData.photos_added} foto Anda sudah tampil di galeri acara.
+              </p>
+            )}
           </div>
 
           <div className="sk-card-soft p-4 text-left space-y-2">
@@ -239,6 +328,44 @@ export default function RegistrasiTamu() {
           </div>
         )}
 
+        {/* Pratinjau foto acara — menentukan apakah selfie wajib */}
+        {previewLoading ? (
+          <p className="text-center text-xs font-bold text-dim">Memuat info acara…</p>
+        ) : eventInfo.hasPhotos ? (
+          <div>
+            <div className="sk-field-label">
+              <Images size={14} /> Foto dari fotografer acara
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {eventInfo.photos.map((url, i) => (
+                <img
+                  key={url}
+                  src={url}
+                  alt={`Foto acara ${i + 1}`}
+                  loading="lazy"
+                  className="aspect-square w-full object-cover rounded-md border border-line"
+                />
+              ))}
+            </div>
+            <p className="text-xs font-bold text-dim mt-2">
+              Foto pilihan Anda akan menyusul di galeri setelah pendaftaran.
+            </p>
+          </div>
+        ) : (
+          <div className="sk-card-soft p-3.5 flex items-start gap-3">
+            <ImagePlus size={18} className="shrink-0 text-pri mt-0.5" />
+            <div className="flex-1">
+              <div className="text-sm font-semibold">
+                Fotografer belum mengunggah foto
+              </div>
+              <p className="text-xs text-dim mt-1 leading-relaxed">
+                Jadilah yang pertama — foto yang Anda unggah akan langsung
+                tampil di galeri acara ini.
+              </p>
+            </div>
+          </div>
+        )}
+
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <div className="sk-field-label">Nama Lengkap</div>
@@ -254,7 +381,10 @@ export default function RegistrasiTamu() {
           {/* Oval Frame Preview Selfie (W-04) */}
           <div>
             <div className="sk-field-label">
-              <Camera size={14} /> Foto Selfie
+              <Camera size={14} /> Foto Selfie{' '}
+              <span className="text-dim font-medium">
+                ({eventInfo.hasPhotos ? 'wajib' : 'opsional'})
+              </span>
             </div>
             <div
               className="relative aspect-[3/4] w-44 mx-auto rounded-[50%] overflow-hidden flex items-center justify-center"
@@ -332,6 +462,57 @@ export default function RegistrasiTamu() {
             )}
           </div>
 
+          {/* Foto acara dari tamu — jadi wajib bila fotografer belum unggah */}
+          <div>
+            <div className="sk-field-label">
+              <Upload size={14} /> Foto Acara{' '}
+              <span className="text-dim font-medium">
+                ({eventInfo.hasPhotos ? 'opsional' : 'wajib min. 1'})
+              </span>
+            </div>
+            <p className="text-xs font-bold text-dim mb-2">
+              {eventInfo.hasPhotos
+                ? 'Boleh lebih dari satu — foto Anda tampil di galeri acara.'
+                : 'Selfie juga dihitung sebagai foto pertama bila Anda tidak memilih foto lain.'}
+            </p>
+            <label className="sk-btn-ghost sk-btn-soft cursor-pointer">
+              <Upload size={14} />
+              <span>
+                {photoFiles.length > 0
+                  ? `Tambah Foto (${photoFiles.length}/${MAX_EVENT_PHOTOS})`
+                  : 'Pilih Foto'}
+              </span>
+              <input
+                type="file"
+                accept="image/*"
+                multiple
+                onChange={handlePhotoChange}
+                className="hidden"
+              />
+            </label>
+            {photoPreviews.length > 0 && (
+              <div className="grid grid-cols-3 gap-2 mt-3">
+                {photoPreviews.map((url, i) => (
+                  <div key={url} className="relative">
+                    <img
+                      src={url}
+                      alt={`Foto terpilih ${i + 1}`}
+                      className="aspect-square w-full object-cover rounded-md border border-line"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => removePhoto(i)}
+                      aria-label={`Hapus foto ${i + 1}`}
+                      className="absolute top-1 right-1 w-5 h-5 grid place-items-center rounded-full bg-card border border-line text-dim hover:text-ink"
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
           {/* Persetujuan Data Wajah (Consent Checkbox) (W-04) */}
           <div className="sk-card-soft p-3.5 flex items-start gap-3">
             <ShieldCheck size={18} className="shrink-0 text-pri mt-0.5" />
@@ -345,14 +526,21 @@ export default function RegistrasiTamu() {
                   className="mt-0.5 w-4 h-4 shrink-0 accent-[#18181b] cursor-pointer"
                 />
                 <span className="text-sm leading-snug">
-                  Saya menyetujui penyimpanan foto selfie saya untuk keperluan identifikasi tamu pada acara pernikahan ini.
+                  Saya menyetujui penyimpanan &amp; penayangan foto saya pada acara ini: selfie
+                  disimpan untuk identifikasi tamu, dan foto acara tampil di galeri tamu acara
+                  pernikahan ini.
                 </span>
               </label>
             </div>
           </div>
 
-          <button ref={submitRef} type="submit" disabled={loading} className="sk-btn sk-btn-full">
-            {loading ? 'Mendaftarkan...' : 'Daftar Sekarang'}
+          <button
+            ref={submitRef}
+            type="submit"
+            disabled={loading || previewLoading}
+            className="sk-btn sk-btn-full"
+          >
+            {previewLoading ? 'Memuat Info Acara...' : loading ? 'Mendaftarkan...' : 'Daftar Sekarang'}
           </button>
         </form>
       </div>
