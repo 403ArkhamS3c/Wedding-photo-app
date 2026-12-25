@@ -5,31 +5,66 @@
 # lalu buka http://localhost:5173
 #   frontend → nginx (hasil build statis)
 #   backend  → node server.js
-#   face-service → DeepFace (pra-unduh saat build; build pertama lama & butuh internet)
+#   face-service → layanan pengenalan wajah (pra-unduh saat build; build pertama lama & butuh internet)
+#
+# Di Windows, cara termudah: klik dua kali JALANKAN-NIKAHKU.bat
+# (lihat panduan lengkap di WINDOWS.md).
 #
 # Persiapan sama dengan mode dev:
 #   cp backend/.env.example backend/.env      # isi kunci Supabase
 #   cp frontend/.env.example frontend/.env    # isi kunci Supabase
+#
+# Port host hanya diikat ke 127.0.0.1 (localhost) — aplikasi hanya bisa
+# diakses dari PC ini sendiri, tidak terbuka ke jaringan. Bila port bentrok,
+# set NIKAHKU_FRONTEND_PORT / NIKAHKU_BACKEND_PORT sebelum menjalankan compose.
+
+name: nikahku
 
 services:
   face-service:
     build: ./face-service
     init: true
-    ports:
-      - "8000:8000"
+    restart: unless-stopped
+    # Sengaja tanpa "ports": hanya dipanggil backend lewat jaringan internal compose.
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
 
   backend:
     build: ./backend
     init: true
+    restart: unless-stopped
     environment:
       PORT: "5000"
       FACE_SERVICE_URL: http://face-service:8000
     env_file:
       - ./backend/.env
     ports:
-      - "5000:5000"
+      - "127.0.0.1:${NIKAHKU_BACKEND_PORT:-5000}:5000"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:5000/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
     depends_on:
-      - face-service
+      face-service:
+        condition: service_healthy
 
   frontend:
     build:
@@ -37,7 +72,17 @@ services:
       args:
         # URL backend dipaksa ke localhost karena frontend & backend
         # berjalan di mesin yang sama lewat docker compose
-        VITE_API_URL: http://localhost:5000/api
+        VITE_API_URL: http://localhost:${NIKAHKU_BACKEND_PORT:-5000}/api
     init: true
+    restart: unless-stopped
     ports:
-      - "5173:80" # buka http://localhost:5173
+      - "127.0.0.1:${NIKAHKU_FRONTEND_PORT:-5173}:80" # buka http://localhost:5173
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    depends_on:
+      backend:
+        condition: service_healthy

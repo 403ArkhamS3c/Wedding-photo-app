@@ -161,7 +161,12 @@ wedding-photo-app/
 │   ├── requirements.txt      # deepface, fastapi, onnxruntime, ...
 │   └── .venv/                # virtualenv (di-ignore git)
 ├── docker-compose.yml        # mode dev: ketiga layanan + hot-reload
-├── docker-compose.prod.yml   # mode siap-jalan: nginx + node + face-service
+├── docker-compose.prod.yml   # mode siap-jalan: nginx + node + face-service (healthcheck, localhost)
+├── JALANKAN-NIKAHKU.bat      # Windows: klik dua kali untuk build & menjalankan
+├── HENTIKAN-NIKAHKU.bat      # Windows: klik dua kali untuk menghentikan
+├── windows/nikahku.ps1       # skrip PowerShell: cek Docker/.env, start/stop/status/logs
+├── WINDOWS.md                # panduan klien Windows (Docker Desktop)
+├── .gitattributes            # normalisasi akhir baris (LF/CRLF) untuk Windows
 ├── database/
 │   ├── schema.sql                   # ekspor skema Supabase (tabel, RLS, bucket)
 │   ├── migrasi-tanpa-ai.sql         # migrasi 1: tabel thumbnail photo_faces
@@ -248,7 +253,9 @@ Buka **http://localhost:5173**
 ### 3. Alternatif — semua layanan lewat Docker (satu perintah)
 
 Tidak ingin membuka tiga terminal? Dengan **Docker** terpasang (Linux,
-macOS, atau Windows + WSL2/Docker Desktop):
+macOS, atau Windows + WSL2/Docker Desktop). Untuk klien Windows, ikuti
+panduan langkah demi langkah di **[WINDOWS.md](WINDOWS.md)** — cukup klik dua
+kali `JALANKAN-NIKAHKU.bat` (start) dan `HENTIKAN-NIKAHKU.bat` (stop).
 
 ```bash
 # Sekali jalan — salin lalu isi file env:
@@ -267,12 +274,19 @@ Buka **http://localhost:5173**. Catatan:
 - Port sama persis dengan cara manual, jadi seluruh langkah uji di README
   tetap berlaku; `FACE_SERVICE_URL` diatur otomatis ke `http://face-service:8000`
   di dalam jaringan container.
+- Compose produksi (`docker-compose.prod.yml`) memakai nama proyek `nikahku`,
+  mengikat port `5173`/`5000` hanya ke `127.0.0.1` (tidak terbuka ke LAN),
+  tidak membuka port face-service ke host, serta memasang `restart:
+  unless-stopped` dan healthcheck untuk ketiga layanan. Port host bisa
+  diubah lewat variabel `NIKAHKU_FRONTEND_PORT` / `NIKAHKU_BACKEND_PORT`.
 - Build pertama face-service **butuh internet** (model wajah diunduh saat
   build) dan memakan waktu — hasilnya sudah tertanam di image.
 - Setelah `package.json` salah satu layanan berubah, jalankan ulang
   `docker compose build` (dependensi dipasang saat build, bukan saat start).
 - Cara manual (tiga terminal) tetap didukung penuh untuk yang tidak memakai
   Docker.
+- `.gitattributes` menjaga Dockerfile/nginx.conf/compose tetap LF saat
+  di-clone di Windows; skrip `.bat`/`.ps1` memakai CRLF.
 
 ## Cara Kerja Pencocokan
 

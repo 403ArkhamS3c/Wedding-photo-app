@@ -12,8 +12,13 @@ COPY . .
 # Kunci Supabase & branding diambil dari frontend/.env (wajib ada — lihat
 # README). VITE_API_URL di-override lewat build-arg karena process.env
 # lebih tinggi prioritasnya daripada file .env di Vite.
-RUN grep -q "^VITE_SUPABASE_URL=" .env \
-    || { echo "ERROR: frontend/.env belum ada. Salin dulu: cp frontend/.env.example frontend/.env"; exit 1; }
+# Pemeriksaan tanpa jangkar ^ agar tetap cocok bila .env dibuat di Windows
+# (CRLF / BOM). Placeholder dari .env.example juga ditolak.
+RUN grep -q "VITE_SUPABASE_URL=." .env \
+    && grep -q "VITE_SUPABASE_ANON_KEY=." .env \
+    && ! grep -q "PROJEK.supabase.co" .env \
+    && ! grep -q "isi-dengan-anon-key-proyek" .env \
+    || { echo "ERROR: frontend/.env belum ada atau kunci Supabase masih kosong/contoh. Salin dulu: cp frontend/.env.example frontend/.env lalu isi kuncinya."; exit 1; }
 ARG VITE_API_URL=http://localhost:5000/api
 ENV VITE_API_URL=$VITE_API_URL
 RUN npm run build
