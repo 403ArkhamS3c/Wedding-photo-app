@@ -523,7 +523,7 @@ export default function RegistrasiTamu() {
                   name="consent"
                   checked={consent}
                   onChange={(e) => setConsent(e.target.checked)}
-                  className="mt-0.5 w-4 h-4 shrink-0 accent-[#18181b] cursor-pointer"
+                  className="mt-0.5 w-4 h-4 shrink-0 accent-[#263C34] cursor-pointer"
                 />
                 <span className="text-sm leading-snug">
                   Saya menyetujui penyimpanan &amp; penayangan foto saya pada acara ini: selfie

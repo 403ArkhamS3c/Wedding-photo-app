@@ -1,25 +1,31 @@
 @import "tailwindcss";
 
 /* ============================================================
-   TEMA MINIMALIS — netral abu-abu, garis 1px, ruang lega,
-   tanpa bayangan keras dan tanpa ornamen.
+   TEMA MINIMALIS — palet hijau nikahKu yang sama dengan landing
+   page, garis 1px, ruang lega, tanpa bayangan keras dan tanpa
+   ornamen. Semua halaman memakai token di bawah ini agar warna
+   konsisten dengan landing (#263C34, #526D5C, #F8F9F8, #E9EEEA,
+   #C6A77B, #69766E, #A14A4A).
    ============================================================ */
 @theme {
   --font-sans:
     "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
     "Helvetica Neue", Arial, sans-serif;
 
-  --color-paper: #fafafa; /* latar halaman */
+  --color-paper: #f8f9f8; /* latar halaman (landing) */
   --color-card: #ffffff; /* panel / kartu */
-  --color-ink: #18181b; /* teks utama & garis tegas */
-  --color-dim: #71717a; /* teks sekunder */
-  --color-line: #e4e4e7; /* garis tipis */
-  --color-soft: #f4f4f5; /* latar lembut / hover */
-  --color-pri: #18181b; /* tombol utama */
+  --color-ink: #263c34; /* teks utama & garis tegas (landing) */
+  --color-dim: #69766e; /* teks sekunder (landing) */
+  --color-line: #e9eeea; /* garis tipis (landing) */
+  --color-soft: #e9eeea; /* latar lembut / hover (landing) */
+  --color-pri: #263c34; /* tombol utama (landing) */
+  --color-pri-hover: #526d5c; /* hover tombol utama (landing) */
+  --color-pri-active: #1e2f28; /* active tombol utama (turunan #263C34) */
   --color-pri-ink: #ffffff; /* teks di atas tombol utama */
-  --color-acc: #e11d48; /* aksen tunggal (tautan, fokus, sorotan) */
-  --color-ok: #15803d;
-  --color-warn: #b45309;
+  --color-acc: #c6a77b; /* aksen emas (landing) */
+  --color-err: #a14a4a; /* error / aksi destruktif (landing) */
+  --color-ok: #526d5c; /* alert sukses (hijau landing) */
+  --color-warn: #8a6d3b; /* alert peringatan (turunan gelap #C6A77B) */
 }
 
 /* ============================================================
@@ -82,11 +88,11 @@ body {
   }
 
   .sk-btn:hover {
-    background: #27272a;
+    background: var(--color-pri-hover);
   }
 
   .sk-btn:active {
-    background: #000000;
+    background: var(--color-pri-active);
   }
 
   .sk-btn:disabled {
@@ -239,13 +245,13 @@ body {
   }
 
   .sk-btn-danger {
-    color: var(--color-acc);
-    border-color: color-mix(in srgb, var(--color-acc) 35%, var(--color-line));
+    color: var(--color-err);
+    border-color: color-mix(in srgb, var(--color-err) 35%, var(--color-line));
   }
 
   .sk-btn-danger:hover {
-    background: color-mix(in srgb, var(--color-acc) 8%, var(--color-card));
-    border-color: var(--color-acc);
+    background: color-mix(in srgb, var(--color-err) 8%, var(--color-card));
+    border-color: var(--color-err);
   }
 
   /* Baris label form */
@@ -403,9 +409,9 @@ body {
   }
 
   .sk-alert-error {
-    color: var(--color-acc);
-    border-color: color-mix(in srgb, var(--color-acc) 30%, var(--color-line));
-    background: color-mix(in srgb, var(--color-acc) 6%, var(--color-card));
+    color: var(--color-err);
+    border-color: color-mix(in srgb, var(--color-err) 30%, var(--color-line));
+    background: color-mix(in srgb, var(--color-err) 6%, var(--color-card));
   }
 
   .sk-alert-ok {

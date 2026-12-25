@@ -262,7 +262,7 @@ export default function Landing() {
                 <img
                   src={HERO_IMG}
                   alt="Dokumentasi pernikahan"
-                  className="h-full w-full object-cover"
+                  className="h-full w-full object-cover object-[50%_35%]"
                   loading="eager"
                   decoding="async"
                   onError={() => setHeroOk(false)}

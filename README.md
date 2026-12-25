@@ -20,6 +20,17 @@ tersedia sebagai jalur utama dan cadangan. Lihat
   di footer → `/login`
 - Responsive (hamburger di layar kecil), animasi fade-in ringan, font Plus
   Jakarta Sans; logo & palet warna khas nikahKu
+- Foto hero memakai `/hero-nikahku.jpg` (potret 4:5, di-crop `object-cover`
+  ke panel lanskap; bila file hilang otomatis kembali ke panel hijau + ikon)
+
+**Palet warna & branding**
+- Semua halaman aplikasi (login, dashboard, registrasi tamu, galeri, lupa/reset
+  password) memakai token warna yang sama dengan landing page di
+  `frontend/src/index.css`: `#263C34` (teks/tombol utama), `#526D5C` (hover/sukses),
+  `#F8F9F8` (latar), `#E9EEEA` (garis/latar lembut), `#C6A77B` (aksen emas),
+  `#69766E` (teks sekunder), `#A14A4A` (error/aksi destruktif)
+- Header semua halaman memakai komponen `Brand` dengan logo
+  `/logo-nikahku.jpeg` dan nama `nikahKu` sebagai default
 
 **Pemilik Acara** (`/pemilik`)
 - Membuat acara, mendapatkan **kode tamu** & **kode fotografer**
@@ -62,9 +73,10 @@ tersedia sebagai jalur utama dan cadangan. Lihat
 - **Penyegaran data otomatis**: galeri tamu & dashboard pemilik memperbarui
   diri saat tab aktif kembali dan tiap 30 detik, sehingga foto unggahan
   fotografer langsung tampil tanpa memuat ulang halaman
-- **Slot branding** logo + nama aplikasi di header semua halaman — diatur lewat
-  `VITE_APP_NAME` / `VITE_APP_LOGO` (lihat `frontend/.env.example`); bila file
-  logo belum ada, nama aplikasi tetap tampil
+- **Slot branding** logo + nama aplikasi di header semua halaman — default
+  `/logo-nikahku.jpeg` + `nikahKu`, bisa ditimpa lewat `VITE_APP_NAME` /
+  `VITE_APP_LOGO` (lihat `frontend/.env.example`); bila file logo tidak
+  ditemukan, nama aplikasi tetap tampil
 - **Kontrol UI murni HTML + CSS** (tombol, input, checkbox, toast) tanpa skrip
   pihak ketiga maupun animasi dekoratif — tidak ada beban jalan di latar
   belakang saat diklik atau diketik
@@ -130,7 +142,8 @@ wedding-photo-app/
 ├── frontend/          # React app (src/pages: 9 halaman)
 │   ├── Dockerfile & nginx.conf # image frontend (build + nginx) untuk compose
 │   ├── public/cascades/       # file Haar cascade (deteksi kotak wajah)
-│   ├── public/logo-nikahku.jpeg # logo brand nikahKu (landing)
+│   ├── public/logo-nikahku.jpeg # logo brand nikahKu (landing + header aplikasi)
+│   ├── public/hero-nikahku.jpg  # foto hero landing page
 │   ├── src/components/        # Brand (slot logo+nama), Field, Toast, RequireRole (guard rute), Reveal (fade-in landing)
 │   ├── src/lib/auth.js        # sumber kebenaran sesi/peran (login konsisten)
 │   ├── src/utils/faceDetect.js # klien deteksi wajah (worker + cadangan)
@@ -183,9 +196,9 @@ Salin nilai ke file `.env` masing-masing folder (file ini di-ignore git):
 VITE_SUPABASE_URL=...
 VITE_SUPABASE_ANON_KEY=...
 VITE_API_URL=http://localhost:5000/api
-# Opsional — slot branding di header (default: "Wedding Photo" & /logo.svg)
-VITE_APP_NAME=Wedding Photo
-# VITE_APP_LOGO=/logo.svg
+# Opsional — slot branding di header (default: "nikahKu" & /logo-nikahku.jpeg)
+VITE_APP_NAME=nikahKu
+# VITE_APP_LOGO=/logo-nikahku.jpeg
 ```
 
 `backend/.env`
