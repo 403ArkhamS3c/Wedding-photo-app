@@ -162,8 +162,8 @@ wedding-photo-app/
 │   └── .venv/                # virtualenv (di-ignore git)
 ├── docker-compose.yml        # mode dev: ketiga layanan + hot-reload
 ├── docker-compose.prod.yml   # mode siap-jalan: nginx + node + face-service (healthcheck, localhost)
-├── JALANKAN-NIKAHKU.bat      # Windows: klik dua kali untuk build & menjalankan
-├── HENTIKAN-NIKAHKU.bat      # Windows: klik dua kali untuk menghentikan
+├── start-docker.bat          # Windows: klik dua kali untuk build & menjalankan
+├── stop-docker.bat           # Windows: klik dua kali untuk menghentikan
 ├── windows/nikahku.ps1       # skrip PowerShell: cek Docker/.env, start/stop/status/logs
 ├── WINDOWS.md                # panduan klien Windows (Docker Desktop)
 ├── .gitattributes            # normalisasi akhir baris (LF/CRLF) untuk Windows
@@ -255,7 +255,7 @@ Buka **http://localhost:5173**
 Tidak ingin membuka tiga terminal? Dengan **Docker** terpasang (Linux,
 macOS, atau Windows + WSL2/Docker Desktop). Untuk klien Windows, ikuti
 panduan langkah demi langkah di **[WINDOWS.md](WINDOWS.md)** — cukup klik dua
-kali `JALANKAN-NIKAHKU.bat` (start) dan `HENTIKAN-NIKAHKU.bat` (stop).
+kali `start-docker.bat` (start) dan `stop-docker.bat` (stop).
 
 ```bash
 # Sekali jalan — salin lalu isi file env:

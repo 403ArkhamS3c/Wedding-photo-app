@@ -7,7 +7,7 @@
 #   backend  → node server.js
 #   face-service → layanan pengenalan wajah (pra-unduh saat build; build pertama lama & butuh internet)
 #
-# Di Windows, cara termudah: klik dua kali JALANKAN-NIKAHKU.bat
+# Di Windows, cara termudah: klik dua kali start-docker.bat
 # (lihat panduan lengkap di WINDOWS.md).
 #
 # Persiapan sama dengan mode dev:

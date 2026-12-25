@@ -244,7 +244,7 @@ function Start-App {
     }
 
     Write-Ok "Aplikasi siap dibuka: $FrontendUrl"
-    Write-Host "  Hentikan dengan HENTIKAN-NIKAHKU.bat (atau: docker compose -f docker-compose.prod.yml down)"
+    Write-Host "  Hentikan dengan stop-docker.bat (atau: docker compose -f docker-compose.prod.yml down)"
     if (-not $NoBrowser) { Open-Browser $FrontendUrl }
     return 0
 }

@@ -14,7 +14,7 @@ Ketiga layanan berjalan di dalam container Linux lewat Docker Desktop:
 Data (akun, acara, foto) tersimpan di **Supabase**, jadi PC tidak perlu
 database lokal. PC tetap butuh koneksi internet untuk mengakses Supabase.
 
-> Skrip `JALANKAN-NIKAHKU.bat` sudah menangani pemeriksaan Docker, validasi
+> Skrip `start-docker.bat` sudah menangani pemeriksaan Docker, validasi
 > `.env`, build, menunggu layanan siap, dan membuka browser.
 
 ---
@@ -120,7 +120,7 @@ akan ditolak dengan pesan yang jelas.
 
 ## 5. Jalankan aplikasi
 
-**Klik dua kali `JALANKAN-NIKAHKU.bat`** di folder `C:\nikahku`.
+**Klik dua kali `start-docker.bat`** di folder `C:\nikahku`.
 
 Yang terjadi:
 
@@ -178,10 +178,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\windows\nikahku.ps1
 
 ## 7. Menghentikan & menjalankan lagi
 
-- **Hentikan:** klik dua kali **`HENTIKAN-NIKAHKU.bat`**
+- **Hentikan:** klik dua kali **`stop-docker.bat`**
   (setara `docker compose -f docker-compose.prod.yml down`).
   Container dihapus, tetapi image dan data Supabase tetap aman.
-- **Jalankan lagi:** klik dua kali `JALANKAN-NIKAHKU.bat`. Tanpa perubahan
+- **Jalankan lagi:** klik dua kali `start-docker.bat`. Tanpa perubahan
   kode, build memakai cache sehingga cepat.
 - Selama aplikasi dipakai, **PC harus menyala** dan Docker Desktop harus
   berjalan. Container memakai kebijakan `restart: unless-stopped`, jadi
@@ -195,9 +195,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\windows\nikahku.ps1
 cd C:\nikahku
 ```
 
-1. Klik dua kali `HENTIKAN-NIKAHKU.bat`.
+1. Klik dua kali `stop-docker.bat`.
 2. `git pull` untuk mengambil perubahan terbaru (file `.env` tidak tersentuh).
-3. Klik dua kali `JALANKAN-NIKAHKU.bat` — image frontend/backend dibangun
+3. Klik dua kali `start-docker.bat` — image frontend/backend dibangun
    ulang otomatis (`--build`).
 
 ---
@@ -220,7 +220,7 @@ PowerShell (berlaku hanya di jendela itu):
 cd C:\nikahku
 $env:NIKAHKU_FRONTEND_PORT = "15173"
 $env:NIKAHKU_BACKEND_PORT = "15000"
-.\JALANKAN-NIKAHKU.bat
+.\start-docker.bat
 ```
 
 Alamat aplikasi menjadi <http://localhost:15173>. Frontend dibangun ulang
@@ -253,7 +253,7 @@ Untuk mengembalikan ke default, tutup jendela PowerShell tersebut.
 ### Build pertama gagal / lambat / koneksi terputus
 
 - Build pertama butuh internet stabil untuk mengunduh dependensi dan model
-  wajah (± 243 MB). Ulangi `JALANKAN-NIKAHKU.bat` — lapisan yang sudah
+  wajah (± 243 MB). Ulangi `start-docker.bat` — lapisan yang sudah
   berhasil di-cache tidak perlu diunduh lagi.
 - Pastikan ruang disk cukup (± 15 GB bebas).
 - Bila memakai VPN/proxy kantor yang memblokir, coba jaringan lain.
@@ -301,7 +301,7 @@ cd C:\nikahku
 docker compose -f docker-compose.prod.yml down --rmi all
 ```
 
-Lalu jalankan `JALANKAN-NIKAHKU.bat` lagi (butuh internet untuk build ulang).
+Lalu jalankan `start-docker.bat` lagi (butuh internet untuk build ulang).
 Data di Supabase tidak terhapus oleh perintah ini.
 
 ---
@@ -322,7 +322,7 @@ Data di Supabase tidak terhapus oleh perintah ini.
 - [ ] Docker Desktop terpasang dan berstatus **Engine running**.
 - [ ] Folder proyek ada di `C:\nikahku` (bukan OneDrive/drive jaringan).
 - [ ] `backend\.env` dan `frontend\.env` sudah disalin dan terisi.
-- [ ] Klik dua kali `JALANKAN-NIKAHKU.bat`, tunggu build pertama selesai.
+- [ ] Klik dua kali `start-docker.bat`, tunggu build pertama selesai.
 - [ ] Browser terbuka di <http://localhost:5173> dan landing nikahKu tampil.
 - [ ] Login berhasil; halaman registrasi tamu bisa mengakses kamera.
-- [ ] Bila selesai, klik dua kali `HENTIKAN-NIKAHKU.bat`.
+- [ ] Bila selesai, klik dua kali `stop-docker.bat`.
