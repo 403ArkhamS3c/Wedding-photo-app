@@ -30,7 +30,9 @@ tersedia sebagai jalur utama dan cadangan. Lihat
   `#F8F9F8` (latar), `#E9EEEA` (garis/latar lembut), `#C6A77B` (aksen emas),
   `#69766E` (teks sekunder), `#A14A4A` (error/aksi destruktif)
 - Header semua halaman memakai komponen `Brand` dengan logo
-  `/logo-nikahku.jpeg` dan nama `nikahKu` sebagai default
+  `/logo-nikahku.jpeg` dan nama `nikahKu` sebagai default; di kartu
+  login/daftar (`/login`), judul `nikahKu` tampil tanpa logo kecil dan logo
+  nikahKu ukuran besar menggantikan ikon profil di atas heading
 
 **Pemilik Acara** (`/pemilik`)
 - Membuat acara, mendapatkan **kode tamu** & **kode fotografer**

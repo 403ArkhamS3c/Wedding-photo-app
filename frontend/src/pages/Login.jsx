@@ -252,11 +252,13 @@ export default function Login() {
         {/* Header Logo & Judul */}
         <div className="text-center mb-7">
           <div className="mb-4">
-            <Brand />
+            <Brand showLogo={false} />
           </div>
-          <div className="w-12 h-12 mx-auto mb-4 grid place-items-center rounded-xl bg-pri text-pri-ink">
-            <User size={22} strokeWidth={2} />
-          </div>
+          <img
+            src="/logo-nikahku.jpeg"
+            alt="Logo nikahKu"
+            className="w-20 h-20 mx-auto mb-4 object-contain mix-blend-multiply"
+          />
           <h2 className="text-2xl font-semibold tracking-tight">
             {isRegister ? 'Buat Akun Baru' : 'Selamat Datang'}
           </h2>

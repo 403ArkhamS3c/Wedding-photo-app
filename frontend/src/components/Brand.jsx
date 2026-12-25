@@ -14,12 +14,12 @@ import { useState } from 'react';
 const LOGO_SRC = import.meta.env.VITE_APP_LOGO || '/logo-nikahku.jpeg';
 const APP_NAME = import.meta.env.VITE_APP_NAME || 'nikahKu';
 
-export default function Brand({ className = '' }) {
+export default function Brand({ className = '', showLogo = true }) {
   const [logoVisible, setLogoVisible] = useState(true);
 
   return (
     <span className={`sk-brand ${className}`.trim()}>
-      {logoVisible && (
+      {showLogo && logoVisible && (
         <img
           src={LOGO_SRC}
           alt=""
