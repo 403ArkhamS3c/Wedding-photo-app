@@ -263,7 +263,7 @@ export default function PemilikDashboard() {
           <span>
             Sesi ini sedang login sebagai{' '}
             <strong>{roleNotice === 'fotografer' ? 'fotografer' : 'pemilik acara'}</strong>{' '}
-            — keluar dulu untuk masuk sebagai {roleNotice === 'fotografer' ? 'pemilik acara' : 'fotografer'}.
+            keluar dulu untuk masuk sebagai {roleNotice === 'fotografer' ? 'pemilik acara' : 'fotografer'}.
           </span>
           <button
             type="button"
@@ -280,7 +280,6 @@ export default function PemilikDashboard() {
       <div className="max-w-6xl mx-auto flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
         <div>
           <Brand className="mb-3" />
-          <span className="sk-kicker mb-2">Pemilik Acara</span>
           <h1 className="text-2xl md:text-3xl font-semibold">Dashboard Pemilik Acara</h1>
           <p className="text-dim text-sm font-medium mt-1">
             Kelola acara dan pantau pencocokan foto tamu
@@ -331,7 +330,7 @@ export default function PemilikDashboard() {
           <div className="lg:col-span-3 space-y-6">
             {/* Card Kode Acara */}
             <div className="sk-card p-6 space-y-4">
-              <div className="flex justify-between items-start border-b-2 border-line pb-4">
+              <div className="flex justify-between items-start">
                 <div>
                   <span className="sk-kicker mb-1.5">Detail Acara</span>
                   <h2 className="text-xl font-semibold">{selectedEvent.name}</h2>

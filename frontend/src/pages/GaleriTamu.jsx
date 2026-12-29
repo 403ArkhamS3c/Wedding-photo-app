@@ -246,7 +246,7 @@ export default function GaleriTamu() {
             <h1 className="text-2xl font-semibold">Foto Anda</h1>
             <p className="text-sm font-medium text-dim mt-1">
               Halo <span className="text-acc font-semibold">{guest.name}</span>, pilih foto yang
-              memuat wajah Anda — hasilnya tampil di bagian atas halaman ini.
+              memuat wajah Anda, hasilnya tampil di bagian atas halaman ini.
             </p>
           </div>
           <button
@@ -329,7 +329,7 @@ export default function GaleriTamu() {
               <div className="sk-alert sk-alert-ok">
                 <Check size={16} className="shrink-0 mt-0.5" />
                 <span>
-                  Klik wajah Anda pada salah satu foto di bawah — foto akan langsung
+                  Klik wajah Anda pada salah satu foto di bawah, foto akan langsung
                   masuk ke galeri Anda.
                 </span>
               </div>
@@ -394,7 +394,7 @@ export default function GaleriTamu() {
                 <Info size={16} className="shrink-0 mt-0.5" />
                 <span>
                   Foto acara mungkin belum selesai diproses fotografer. Halaman ini
-                  menyegarkan diri otomatis — silakan tunggu sebentar, atau muat
+                  menyegarkan diri otomatis, silakan tunggu sebentar atau muat
                   ulang halaman bila belum juga muncul.
                 </span>
               </div>

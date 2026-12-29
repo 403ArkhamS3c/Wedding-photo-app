@@ -244,7 +244,7 @@ export default function FotograferDashboard() {
           <span>
             Sesi ini sedang login sebagai{' '}
             <strong>{roleNotice === 'fotografer' ? 'fotografer' : 'pemilik acara'}</strong>{' '}
-            — keluar dulu untuk masuk sebagai {roleNotice === 'fotografer' ? 'pemilik acara' : 'fotografer'}.
+            keluar dulu untuk masuk sebagai {roleNotice === 'fotografer' ? 'pemilik acara' : 'fotografer'}.
           </span>
           <button
             type="button"
