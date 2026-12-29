@@ -1,8 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
 import { createClient } from '@supabase/supabase-js';
-import { Copy, Check, QrCode, Image as ImageIcon, Users, RefreshCw, LogOut, Download, Trash2 } from 'lucide-react';
-import { QRCodeCanvas } from 'qrcode.react';
+import { Image as ImageIcon, Users, LogOut, Download } from 'lucide-react';
 import { useToast, readSakugaValue } from '../lib/controls';
 import Toast from '../components/Toast';
 import Field from '../components/Field';
@@ -22,16 +21,12 @@ export default function PemilikDashboard() {
   const [stats, setStats] = useState({ guests: 0, photos: 0, processed: 0 });
   const [photos, setPhotos] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [copiedCode, setCopiedCode] = useState('');
-  const [showQR, setShowQR] = useState(false);
 
   // Cegah dua pengambilan detail berjalan bersamaan (penyegaran otomatis)
   const detailInFlight = useRef(false);
 
-  // Konfirmasi: keluar & hapus acara
+  // Konfirmasi keluar
   const [showLogout, setShowLogout] = useState(false);
-  const [showDelete, setShowDelete] = useState(false);
-  const qrCanvasRef = useRef(null);
 
   // Form Buat Acara Baru
   const [showForm, setShowForm] = useState(false);
@@ -156,13 +151,6 @@ export default function PemilikDashboard() {
     }
   };
 
-  const copyToClipboard = (text, type) => {
-    navigator.clipboard.writeText(text);
-    setCopiedCode(type);
-    show('Kode disalin!');
-    setTimeout(() => setCopiedCode(''), 2000);
-  };
-
   // Keluar dari akun (dengan konfirmasi)
   const handleLogout = async () => {
     try {
@@ -172,49 +160,6 @@ export default function PemilikDashboard() {
     }
     localStorage.clear();
     window.location.href = '/login';
-  };
-
-  // Hapus acara milik pemilik (via backend; data turunan ikut terhapus)
-  const handleDeleteEvent = async () => {
-    if (!selectedEvent) return;
-    try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const response = await fetch(
-        `${API_URL}/events/${selectedEvent.id}`,
-        {
-          method: 'DELETE',
-          headers: { Authorization: `Bearer ${session?.access_token || ''}` },
-        }
-      );
-      const result = await response.json();
-      setShowDelete(false);
-
-      if (response.ok) {
-        show(result.message || 'Acara berhasil dihapus.');
-        setSelectedEvent(null);
-        fetchEvents();
-      } else {
-        show(result.error || 'Gagal menghapus acara.');
-      }
-    } catch (err) {
-      setShowDelete(false);
-      const offline = err?.message === 'Failed to fetch' || err?.name === 'TypeError';
-      show(
-        offline
-          ? 'Backend tidak terhubung. Jalankan dulu backend: cd backend && npm run dev.'
-          : 'Gagal menghapus acara: ' + err.message
-      );
-    }
-  };
-
-  // Unduh QR undangan sebagai file PNG
-  const downloadQR = () => {
-    const canvas = qrCanvasRef.current;
-    if (!canvas) return;
-    const link = document.createElement('a');
-    link.href = canvas.toDataURL('image/png');
-    link.download = `qr-undangan-${selectedEvent.guest_code}.png`;
-    link.click();
   };
 
   // Muat daftar acara saat halaman dibuka, lalu detail acara terpilih
@@ -300,16 +245,15 @@ export default function PemilikDashboard() {
         </div>
       </div>
 
-      <div className="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-4 gap-6">
-        {/* Sidebar Daftar Acara */}
-        <div className="lg:col-span-1 sk-card p-4 h-fit">
-          <div className="sk-field-label">Daftar Acara Saya</div>
-          <div className="space-y-1.5">
+      <div className="max-w-6xl mx-auto space-y-6">
+        {/* Daftar acara — klik kartu untuk memilih acara aktif */}
+        {events.length > 0 && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {events.map((evt) => (
               <button
                 key={evt.id}
                 onClick={() => setSelectedEvent(evt)}
-                className={`sk-item ${selectedEvent?.id === evt.id ? 'sk-item-active' : ''}`}
+                className={`sk-item text-left ${selectedEvent?.id === evt.id ? 'sk-item-active' : ''}`}
               >
                 <div className="font-semibold truncate">{evt.name}</div>
                 <div className="text-xs text-dim font-semibold mt-1">
@@ -317,89 +261,17 @@ export default function PemilikDashboard() {
                 </div>
               </button>
             ))}
-            {events.length === 0 && (
-              <p className="text-xs text-dim font-semibold p-2">
-                Belum ada acara. Klik “+ Buat Acara Baru” untuk memulai.
-              </p>
-            )}
           </div>
-        </div>
+        )}
+        {events.length === 0 && (
+          <p className="text-sm text-dim font-semibold">
+            Belum ada acara. Klik “+ Buat Acara Baru” untuk memulai.
+          </p>
+        )}
 
         {/* Konten Utama Detail Acara (W-02) */}
         {selectedEvent ? (
-          <div className="lg:col-span-3 space-y-6">
-            {/* Card Kode Acara */}
-            <div className="sk-card p-6 space-y-4">
-              <div className="flex justify-between items-start">
-                <div>
-                  <span className="sk-kicker mb-1.5">Detail Acara</span>
-                  <h2 className="text-xl font-semibold">{selectedEvent.name}</h2>
-                  <p className="text-sm text-dim font-semibold">{selectedEvent.event_date}</p>
-                </div>
-                <div className="flex gap-1.5">
-                  <button
-                    onClick={() => fetchEventDetails(selectedEvent.id)}
-                    aria-label="Segarkan data"
-                    className="sk-btn-ghost"
-                    style={{ width: 40, height: 40, padding: 0, justifyContent: 'center' }}
-                  >
-                    <RefreshCw size={17} />
-                  </button>
-                  <button
-                    onClick={() => setShowDelete(true)}
-                    aria-label="Hapus acara"
-                    title="Hapus acara"
-                    className="sk-btn-ghost sk-btn-danger"
-                    style={{ width: 40, height: 40, padding: 0, justifyContent: 'center' }}
-                  >
-                    <Trash2 size={17} />
-                  </button>
-                </div>
-              </div>
-
-              {/* Grid Kode Tamu & Kode Fotografer (W-02) */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {/* Kode Tamu */}
-                <div className="sk-card-soft p-4">
-                  <div className="sk-field-label mb-2">Kode Tamu (Undangan)</div>
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <span className="sk-code text-lg">{selectedEvent.guest_code}</span>
-                    <div className="flex gap-1.5">
-                      <button
-                        onClick={() => copyToClipboard(selectedEvent.guest_code, 'guest')}
-                        className="sk-btn-ghost"
-                      >
-                        {copiedCode === 'guest' ? <Check size={14} /> : <Copy size={14} />}
-                        <span>Salin</span>
-                      </button>
-                      <button
-                        onClick={() => setShowQR(!showQR)}
-                        className="sk-btn-ghost sk-btn-soft"
-                      >
-                        <QrCode size={14} />
-                        <span>QR</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Kode Fotografer */}
-                <div className="sk-card-soft p-4">
-                  <div className="sk-field-label mb-2">Kode Referral Fotografer</div>
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <span className="sk-code text-lg">{selectedEvent.photographer_code}</span>
-                    <button
-                      onClick={() => copyToClipboard(selectedEvent.photographer_code, 'photo')}
-                      className="sk-btn-ghost"
-                    >
-                      {copiedCode === 'photo' ? <Check size={14} /> : <Copy size={14} />}
-                      <span>Salin</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-
+          <div className="space-y-6">
             {/* Statistik & Progress Bar (W-02) */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="sk-stat">
@@ -548,48 +420,6 @@ export default function PemilikDashboard() {
         </div>
       )}
 
-      {/* Modal QR Undangan Tamu */}
-      {showQR && selectedEvent && (
-        <div className="fixed inset-0 bg-black/55 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-          <div className="sk-card w-full max-w-sm p-6 space-y-4 text-center">
-            <div>
-              <span className="sk-kicker justify-center mb-1.5">QR Undangan</span>
-              <h3 className="text-lg font-semibold">QR Kode Tamu</h3>
-            </div>
-
-            {/* Latar putih agar QR terbaca di mode gelap */}
-            <div className="inline-flex bg-white p-3 rounded-xl border border-line mx-auto">
-              <QRCodeCanvas
-                ref={qrCanvasRef}
-                value={`${window.location.origin}/tamu/${selectedEvent.guest_code}`}
-                size={208}
-                level="M"
-                marginSize={1}
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <p className="text-sm text-dim font-medium leading-relaxed">
-                Scan QR untuk membuka halaman registrasi tamu
-              </p>
-              <div className="sk-code text-xs break-all">
-                {window.location.origin}/tamu/{selectedEvent.guest_code}
-              </div>
-            </div>
-
-            <div className="flex gap-3 justify-end pt-1">
-              <button type="button" onClick={() => setShowQR(false)} className="sk-btn-ghost sk-btn-soft">
-                Tutup
-              </button>
-              <button type="button" onClick={downloadQR} className="sk-btn-ghost">
-                <Download size={14} />
-                <span>Unduh PNG</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Konfirmasi Keluar */}
       <ConfirmDialog
         open={showLogout}
@@ -599,17 +429,6 @@ export default function PemilikDashboard() {
         danger
         onConfirm={handleLogout}
         onCancel={() => setShowLogout(false)}
-      />
-
-      {/* Konfirmasi Hapus Acara */}
-      <ConfirmDialog
-        open={showDelete}
-        title={`Hapus acara "${selectedEvent?.name || ''}"?`}
-        message="Semua tamu, foto, dan hasil pencocokan pada acara ini ikut terhapus permanen. Tindakan ini tidak bisa dibatalkan."
-        confirmLabel="Ya, Hapus"
-        danger
-        onConfirm={handleDeleteEvent}
-        onCancel={() => setShowDelete(false)}
       />
 
       <Toast ref={toastRef} />
