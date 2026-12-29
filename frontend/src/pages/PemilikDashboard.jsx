@@ -332,7 +332,6 @@ export default function PemilikDashboard() {
             <div className="sk-card p-6 space-y-4">
               <div className="flex justify-between items-start">
                 <div>
-                  <span className="sk-kicker mb-1.5">Detail Acara</span>
                   <h2 className="text-xl font-semibold">{selectedEvent.name}</h2>
                   <p className="text-sm text-dim font-semibold">{selectedEvent.event_date}</p>
                 </div>
