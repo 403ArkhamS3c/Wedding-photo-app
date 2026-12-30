@@ -217,11 +217,9 @@ app.delete('/api/events/:id', async (req, res) => {
 // registrasi — cukup kode tamu yang dibagikan. Endpoint ini HANYA membaca;
 // tidak pernah menulis maupun menghapus apa pun.
 
-// URL publik file di bucket event-photos (dipakai halaman registrasi)
-function eventPhotoUrl(path) {
-    return supabase.storage.from('event-photos').getPublicUrl(path).data.publicUrl;
-}
-
+// Info acara untuk halaman registrasi tamu: nama + ada/tidaknya foto.
+// SENGAJA tanpa URL foto — foto acara baru boleh tampil setelah wajah
+// tamu melewati pencocokan (matched_photos / galeri bertoken).
 app.get('/api/guests/event-preview', async (req, res) => {
     const code = String(req.query.code || '').trim();
     if (!code) return res.status(400).json({ error: 'Kode tamu wajib diisi' });
@@ -233,21 +231,12 @@ app.get('/api/guests/event-preview', async (req, res) => {
         .single();
     if (eventError || !event) return res.status(404).json({ error: 'Kode tamu tidak valid' });
 
-    // Maks enam foto terbaru; thumbnail (photo_faces) dipakai bila sudah ada,
-    // foto utuh dipakai sebagai cadangan — sama seperti galeri tamu.
-    const { data: photos } = await supabase
+    const { count } = await supabase
         .from('photos')
-        .select('id, photo_path, photo_faces(image_path)')
-        .eq('event_id', event.id)
-        .order('created_at', { ascending: false })
-        .limit(6);
+        .select('id', { count: 'exact', head: true })
+        .eq('event_id', event.id);
 
-    const list = (photos || []).map((p) => {
-        const thumb = p.photo_faces && p.photo_faces[0];
-        return eventPhotoUrl(thumb ? thumb.image_path : p.photo_path);
-    });
-
-    res.json({ name: event.name, has_photos: list.length > 0, photos: list });
+    res.json({ name: event.name, has_photos: (count || 0) > 0 });
 });
 
 // ==========================================

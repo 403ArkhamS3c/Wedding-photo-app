@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Camera, Upload, CheckCircle2, ShieldCheck, X, Images, ImagePlus } from 'lucide-react';
+import { Camera, Upload, CheckCircle2, ShieldCheck, X } from 'lucide-react';
 import { useToast, readSakugaValue } from '../lib/controls';
 import Toast from '../components/Toast';
 import Field from '../components/Field';
@@ -18,7 +18,8 @@ export default function RegistrasiTamu() {
   const navigate = useNavigate();
 
   // Info acara dari backend: nama asli + apakah fotografer sudah unggah foto
-  const [eventInfo, setEventInfo] = useState({ name: 'Acara Pernikahan', hasPhotos: false, photos: [] });
+  // (tanpa URL foto — foto baru tampil setelah pencocokan wajah)
+  const [eventInfo, setEventInfo] = useState({ name: 'Acara Pernikahan', hasPhotos: false });
   const [previewLoading, setPreviewLoading] = useState(true);
   const [consent, setConsent] = useState(false);
   const [file, setFile] = useState(null);
@@ -52,9 +53,9 @@ export default function RegistrasiTamu() {
     }
   }, [errorMsg]);
 
-  // Muat info acara (nama + foto fotografer) begitu kode tamu diketahui.
-  // Hasilnya menentukan cabang tampilan: grid foto fotografer bila sudah
-  // ada unggahan, atau dorongan untuk unggah foto pertama bila belum.
+  // Muat info acara (nama + apakah fotografer sudah unggah foto) begitu kode
+  // tamu diketahui. Hasilnya hanya menentukan apakah selfie wajib — tidak ada
+  // foto acara yang ditampilkan sebelum wajah tamu lolos pencocokan.
   useEffect(() => {
     let alive = true;
     (async () => {
@@ -68,7 +69,6 @@ export default function RegistrasiTamu() {
           setEventInfo({
             name: result.name || 'Acara Pernikahan',
             hasPhotos: !!result.has_photos,
-            photos: Array.isArray(result.photos) ? result.photos : [],
           });
         } else if (response.status === 404) {
           setErrorMsg('Kode tamu tidak valid. Periksa lagi tautan undangan Anda.');
@@ -361,42 +361,8 @@ export default function RegistrasiTamu() {
           </div>
         )}
 
-        {/* Pratinjau foto acara — menentukan apakah selfie wajib */}
-        {previewLoading ? (
+        {previewLoading && (
           <p className="text-center text-xs font-bold text-dim">Memuat info acara…</p>
-        ) : eventInfo.hasPhotos ? (
-          <div>
-            <div className="sk-field-label">
-              <Images size={14} /> Foto dari fotografer acara
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              {eventInfo.photos.map((url, i) => (
-                <img
-                  key={url}
-                  src={url}
-                  alt={`Foto acara ${i + 1}`}
-                  loading="lazy"
-                  className="aspect-square w-full object-cover rounded-md border border-line"
-                />
-              ))}
-            </div>
-            <p className="text-xs font-bold text-dim mt-2">
-              Foto pilihan Anda akan menyusul di galeri setelah pendaftaran.
-            </p>
-          </div>
-        ) : (
-          <div className="sk-card-soft p-3.5 flex items-start gap-3">
-            <ImagePlus size={18} className="shrink-0 text-pri mt-0.5" />
-            <div className="flex-1">
-              <div className="text-sm font-semibold">
-                Fotografer belum mengunggah foto
-              </div>
-              <p className="text-xs text-dim mt-1 leading-relaxed">
-                Jadilah yang pertama — foto yang Anda unggah akan langsung
-                tampil di galeri acara ini.
-              </p>
-            </div>
-          </div>
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">

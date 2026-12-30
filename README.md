@@ -46,13 +46,17 @@ tersedia sebagai jalur utama dan cadangan. Lihat
   backend membuat thumbnail crop-nya
 
 **Tamu** (tanpa akun)
-- Registrasi di `/tamu/:kodeTamu` — halaman menampilkan **nama acara &
-  foto fotografer secara otomatis** (endpoint `GET /api/guests/event-preview`):
-  - fotografer **sudah** mengunggah foto → grid foto acara tampil di atas
-    form, **selfie wajib** (identitas & pencocokan tetap tersedia);
-  - fotografer **belum** mengunggah foto → muncul ajakan "jadilah yang
-    pertama", **selfie jadi opsional** dan tamu **wajib mengunggah minimal
-    satu foto** — selfie pun dihitung dan dijadikan foto acara pertama
+- Registrasi di `/tamu/:kodeTamu` — halaman hanya menampilkan **nama acara**
+  (endpoint `GET /api/guests/event-preview`); **tidak ada foto acara yang
+  ditampilkan sebelum wajah tamu lolos pencocokan**:
+  - fotografer **sudah** mengunggah foto → **selfie wajib** (identitas &
+    pencocokan tetap tersedia);
+  - fotografer **belum** mengunggah foto → **selfie jadi opsional** dan tamu
+    **wajib mengunggah minimal satu foto** — selfie pun dihitung dan
+    dijadikan foto acara pertama
+  - setelah daftar dan wajah cocok → foto yang cocok tampil di layar
+    "Pendaftaran Berhasil" (`matched_photos`), galeri lengkap di tautan
+    bertoken
 - **Foto tamu masuk galeri acara tanpa pernah menimpa foto yang sudah ada**:
   nama berkas selalu unik (`guest_<waktu>_<acak>_…`), backend tidak pernah
   memanggil hapus/overwrite, dan `uploaded_by = NULL` menandai foto milik
@@ -454,7 +458,7 @@ Supabase; tanpa token → `401`. Endpoint bertanda **token galeri** menerima
 | POST | `/api/events/join` | fotografer bergabung ke acara via kode referral — **JWT wajib**; pencarian kode dilakukan di backend (service_role) karena RLS menyembunyikan acara dari fotografer yang belum join |
 | DELETE | `/api/events/:id` | hapus acara — **JWT wajib** + wajib pemilik; data turunan ikut terhapus |
 | POST | `/api/profiles/ensure` | buat baris profil saat login pertama — **JWT wajib** |
-| GET | `/api/guests/event-preview` | pratinjau acara untuk halaman registrasi (query `code`) — publik: nama acara, apakah fotografer sudah unggah foto, maks 6 URL foto |
+| GET | `/api/guests/event-preview` | info acara untuk halaman registrasi (query `code`) — publik: nama acara + `has_photos` (tanpa URL foto; foto baru tampil setelah pencocokan wajah) |
 | POST | `/api/guests/register` | registrasi tamu (multipart: `selfie` opsional + `photo` maks 5) — publik, divalidasi `guest_code`; minimal satu berkas wajib; pada mode lokal selfie diekstrak menjadi embedding lalu dicocokkan ke embedding wajah foto acara; respons menyertakan `matched_photos` (foto yang cocok untuk ditampilkan langsung di halaman pendaftaran); foto tamu masuk galeri dengan `uploaded_by = NULL` (tidak pernah menimpa foto lama) |
 | POST | `/api/photos/upload` | unggah foto (multipart: `photos` maks. 50 file + `faces` JSON koordinat cadangan) — **JWT wajib**; tiap foto disimpan & dicatat satu per satu sebelum balasan sukses; pada mode lokal thumbnail, embedding, dan pencocokan otomatis berjalan di latar belakang |
 | POST | `/api/gallery/claim` | tamu memilih foto masuk galerinya — **token galeri** |
