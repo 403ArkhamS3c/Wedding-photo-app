@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
-import { useNavigate, useSearchParams, Link } from 'react-router-dom';
-import { Lock, Mail, User } from 'lucide-react';
+import { useNavigate, useSearchParams, useLocation, Link } from 'react-router-dom';
+import { Lock, Mail, User, ShieldCheck } from 'lucide-react';
 import { useToast, readSakugaValue } from '../lib/controls';
 import Toast from '../components/Toast';
 import Field from '../components/Field';
@@ -20,9 +20,23 @@ export default function Login() {
   // Landing page bisa mengarahkan ke sini dengan ?role=fotografer supaya
   // pilihan peran sudah terisi (hanya pre-fill UI — alur login tidak berubah)
   const [searchParams] = useSearchParams();
+  const location = useLocation();
+
+  // Tujuan asal dari RequireRole: ?next=/admin atau state.from. Bila tujuannya
+  // /admin, halaman masuk tampil khusus admin (tanpa pilihan peran umum).
+  const nextParam = searchParams.get('next') || '';
+  const fromState = location.state?.from;
+  const fromPath = fromState ? `${fromState.pathname || ''}${fromState.search || ''}` : '';
+  const nextPath = nextParam || fromPath;
+  const adminOnly = nextPath === '/admin' || nextPath.startsWith('/admin?') || nextPath.startsWith('/admin/');
+
   useEffect(() => {
     if (searchParams.get('role') === 'fotografer') setRole('fotografer');
   }, [searchParams]);
+
+  useEffect(() => {
+    if (adminOnly) setIsRegister(false);
+  }, [adminOnly]);
 
   // Ref input: nilai dibaca saat submit
   const nameRef = useRef(null);
@@ -226,10 +240,19 @@ export default function Login() {
 
         if (profileError || !profile) throw new Error('Data profil tidak ditemukan.');
 
+        // Pintu masuk admin: tolak akun non-admin dan bersihkan sesinya agar
+        // tidak tertinggal setengah login.
+        if (adminOnly && profile.role !== 'admin') {
+          await supabase.auth.signOut();
+          localStorage.removeItem('user');
+          setErrorMsg('Akun ini bukan admin. Gunakan akun dengan peran admin.');
+          return;
+        }
+
         localStorage.setItem('user', JSON.stringify({ ...authData.user, role: profile.role }));
 
         if (profile.role === 'fotografer') navigate('/fotografer');
-        else if (profile.role === 'admin') navigate('/admin');
+        else if (profile.role === 'admin') navigate('/admin', { replace: true });
         else navigate('/pemilik');
       }
     } catch (err) {
@@ -262,10 +285,10 @@ export default function Login() {
             className="w-20 h-20 mx-auto mb-4 object-contain mix-blend-multiply"
           />
           <h2 className="text-2xl font-semibold tracking-tight">
-            {isRegister ? 'Buat Akun Baru' : 'Selamat Datang'}
+            {adminOnly ? 'Masuk Admin' : isRegister ? 'Buat Akun Baru' : 'Selamat Datang'}
           </h2>
           <p className="text-sm text-dim mt-1.5 font-normal">
-            Aplikasi Pencocokan Foto Pernikahan
+            {adminOnly ? 'Khusus pengelola situs' : 'Aplikasi Pencocokan Foto Pernikahan'}
           </p>
         </div>
 
@@ -277,31 +300,43 @@ export default function Login() {
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {/* Pilihan Peran — segmented control */}
-          <div>
-            <div className="sk-field-label">Masuk sebagai</div>
-            <div className="grid grid-cols-2 gap-1 p-1 rounded-[10px] bg-soft border border-line">
-              {[
-                { value: 'pemilik_acara', label: 'Pemilik Acara' },
-                { value: 'fotografer', label: 'Fotografer' },
-              ].map((r) => (
-                <button
-                  key={r.value}
-                  type="button"
-                  onClick={() => setRole(r.value)}
-                  aria-pressed={role === r.value}
-                  className={`py-2 rounded-lg text-sm transition ${
-                    role === r.value
-                      ? 'bg-card text-ink font-medium shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
-                      : 'text-dim hover:text-ink'
-                  }`}
-                >
-                  {r.label}
-                </button>
-              ))}
-            </div>
+        {adminOnly && (
+          <div className="sk-card-soft p-3 mb-5 flex items-start gap-2.5">
+            <ShieldCheck size={16} className="text-acc shrink-0 mt-0.5" />
+            <p className="text-xs font-medium text-dim leading-relaxed">
+              Halaman ini hanya untuk admin. Masuk memakai akun yang sudah
+              berperan admin; akun pemilik acara atau fotografer akan ditolak.
+            </p>
           </div>
+        )}
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          {/* Pilihan Peran — segmented control (tidak dipakai di pintu admin) */}
+          {!adminOnly && (
+            <div>
+              <div className="sk-field-label">Masuk sebagai</div>
+              <div className="grid grid-cols-2 gap-1 p-1 rounded-[10px] bg-soft border border-line">
+                {[
+                  { value: 'pemilik_acara', label: 'Pemilik Acara' },
+                  { value: 'fotografer', label: 'Fotografer' },
+                ].map((r) => (
+                  <button
+                    key={r.value}
+                    type="button"
+                    onClick={() => setRole(r.value)}
+                    aria-pressed={role === r.value}
+                    className={`py-2 rounded-lg text-sm transition ${
+                      role === r.value
+                        ? 'bg-card text-ink font-medium shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                        : 'text-dim hover:text-ink'
+                    }`}
+                  >
+                    {r.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Input Nama Lengkap (Khusus Mode Registrasi) */}
           {isRegister && (
@@ -354,28 +389,30 @@ export default function Login() {
             disabled={loading}
             className="sk-btn sk-btn-full mt-2"
           >
-            {loading ? 'Memproses...' : isRegister ? 'Buat Akun' : 'Masuk Sekarang'}
+            {loading ? 'Memproses...' : adminOnly ? 'Masuk Admin' : isRegister ? 'Buat Akun' : 'Masuk Sekarang'}
           </button>
         </form>
 
-        {/* Masuk / daftar via Google */}
-        <div className="mt-5 space-y-3">
-          <div className="flex items-center gap-3 text-[11px] font-bold tracking-[0.14em] uppercase text-dim">
-            <span className="flex-1 h-px bg-line" />
-            atau
-            <span className="flex-1 h-px bg-line" />
+        {/* Masuk / daftar via Google (tidak dipakai di pintu admin) */}
+        {!adminOnly && (
+          <div className="mt-5 space-y-3">
+            <div className="flex items-center gap-3 text-[11px] font-bold tracking-[0.14em] uppercase text-dim">
+              <span className="flex-1 h-px bg-line" />
+              atau
+              <span className="flex-1 h-px bg-line" />
+            </div>
+            <button
+              type="button"
+              onClick={signInWithGoogle}
+              disabled={loading}
+              className="sk-btn-ghost w-full justify-center"
+              style={{ padding: '10px 14px', fontSize: 14, opacity: loading ? 0.6 : 1 }}
+            >
+              <GoogleIcon />
+              Lanjutkan dengan Google
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={signInWithGoogle}
-            disabled={loading}
-            className="sk-btn-ghost w-full justify-center"
-            style={{ padding: '10px 14px', fontSize: 14, opacity: loading ? 0.6 : 1 }}
-          >
-            <GoogleIcon />
-            Lanjutkan dengan Google
-          </button>
-        </div>
+        )}
 
         {/* Lupa password? (W-01 v1.1, FR-32) */}
         {!isRegister && (
@@ -388,7 +425,14 @@ export default function Login() {
 
         {/* Footer Text (Toggle Mode Login / Register) */}
         <div className="text-center mt-7 text-sm text-dim font-medium">
-          {isRegister ? (
+          {adminOnly ? (
+            <p>
+              Bukan admin?{' '}
+              <Link to="/login" className="sk-link">
+                Masuk di sini
+              </Link>
+            </p>
+          ) : isRegister ? (
             <p>
               Sudah punya akun?{' '}
               <button type="button" onClick={() => setIsRegister(false)} className="sk-link">

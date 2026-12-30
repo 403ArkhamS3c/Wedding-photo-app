@@ -55,6 +55,11 @@ tersedia sebagai jalur utama dan cadangan. Lihat
   (Storage + data turunan ikut terhapus)
 - Kelola **pengguna**: cari, ubah peran (`pemilik_acara` / `fotografer` /
   `admin`); admin tidak bisa menurunkan perannya sendiri; tidak ada hapus pengguna
+- Membuka `/admin` tanpa sesi diarahkan ke `/login?next=/admin` yang tampil
+  sebagai **Masuk Admin** (tanpa pilihan peran Pemilik/Fotografer dan tanpa
+  login Google). Akun non-admin ditolak dan sesinya dibersihkan; admin masuk
+  ke `/admin`. Admin yang sudah login dan membuka `/pemilik`/`/fotografer`
+  dialihkan kembali ke `/admin`.
 - Akun admin tidak bisa didaftarkan dari halaman login. Admin pertama dibuat
   manual sekali di SQL Editor Supabase:
   ```sql
@@ -454,12 +459,12 @@ Catatan:
 | Rute | Halaman | Keterangan |
 |---|---|---|
 | `/` | Landing | halaman pengenalan nikahKu (hero, fitur, tiga langkah, CTA) |
-| `/login` | Login | tab pemilik / fotografer, link lupa password; bisa diakses dengan `?role=fotografer` |
+| `/login` | Login | tab pemilik / fotografer, link lupa password; bisa diakses dengan `?role=fotografer`; `?next=/admin` menampilkan pintu masuk khusus admin |
 | `/lupa-password` | LupaPassword | kirim tautan reset (pesan generik) |
 | `/reset-password` | ResetPassword | form sandi baru, 8+ karakter & harus sama |
 | `/pemilik` | PemilikDashboard | dashboard pemilik acara — dijaga sesi + peran (`pemilik_acara`) |
 | `/fotografer` | FotograferDashboard | gabung acara + unggah foto — dijaga sesi + peran (`fotografer`) |
-| `/admin` | AdminDashboard | statistik, kelola acara & pengguna — dijaga sesi + peran (`admin`) |
+| `/admin` | AdminDashboard | statistik, kelola acara & pengguna — dijaga sesi + peran (`admin`); tanpa sesi diarahkan ke pintu masuk admin |
 | `/tamu/:guestCode` | RegistrasiTamu | registrasi tamu — selfie/foto fleksibel + opsi foto cocok setelah pencocokan |
 | `/gallery?token=...` | GaleriTamu | galeri privat tamu (pilih & lihat foto) |
 

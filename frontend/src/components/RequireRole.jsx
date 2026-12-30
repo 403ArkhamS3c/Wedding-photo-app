@@ -41,7 +41,13 @@ export default function RequireRole({ roles, children }) {
     );
   }
 
-  if (!user) return <Navigate to="/login" replace state={{ from: location }} />;
+  if (!user) {
+    // Bawa tujuan asal (mis. /admin) agar halaman masuk bisa menampilkan
+    // form yang sesuai dan kembali ke sana setelah berhasil masuk.
+    const next = `${location.pathname}${location.search || ''}`;
+    const loginTo = next && next !== '/' ? `/login?next=${encodeURIComponent(next)}` : '/login';
+    return <Navigate to={loginTo} replace state={{ from: location }} />;
+  }
   if (!roles.includes(user.role)) {
     // Bawa pesan ke dashboard tujuan agar pengguna paham sesinya sudah
     // berganti peran (mis. satu browser dipakai untuk dua peran sekaligus).
