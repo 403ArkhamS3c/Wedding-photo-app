@@ -256,6 +256,7 @@ export default function RegistrasiTamu() {
 
   // Tampilan Berhasil Registrasi (W-04)
   if (successData) {
+    const matchedPhotos = Array.isArray(successData.matched_photos) ? successData.matched_photos : [];
     return (
       <div className="relative min-h-screen flex items-center justify-center p-4 overflow-hidden">
 
@@ -278,6 +279,38 @@ export default function RegistrasiTamu() {
               </p>
             )}
           </div>
+
+          {/* Foto yang cocok dengan wajah tamu — hanya tampil bila ada */}
+          {matchedPhotos.length > 0 && (
+            <div className="text-left space-y-2">
+              <div className="sk-field-label">
+                Foto Anda yang cocok ({matchedPhotos.length})
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {matchedPhotos.map((photo) => (
+                  <a
+                    key={photo.id}
+                    href={photo.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    title="Buka foto"
+                    className="block"
+                  >
+                    <img
+                      src={photo.url}
+                      alt="Foto Anda"
+                      loading="lazy"
+                      decoding="async"
+                      className="aspect-square w-full object-cover rounded-md border border-line"
+                    />
+                  </a>
+                ))}
+              </div>
+              <p className="text-xs text-dim font-medium">
+                Foto dari fotografer yang cocok dengan wajah Anda.
+              </p>
+            </div>
+          )}
 
           <div className="sk-card-soft p-4 text-left space-y-2">
             <div className="text-[11px] font-semibold tracking-[0.14em] uppercase text-dim">

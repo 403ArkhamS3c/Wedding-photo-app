@@ -350,6 +350,7 @@ app.post('/api/guests/register', upload.fields([
         //    Best effort: bila tabel belum ada (migrasi belum dijalankan)
         //    registrasi TETAP sukses — hanya pencocokan otomatisnya yang
         //    menunggu migrasi database/migrasi-face-recognition.sql.
+        let matchedPhotos = [];
         if (embedding && filePath) {
             const { error: faceError } = await supabase
                 .from('guest_faces')
@@ -391,7 +392,20 @@ app.post('/api/guests/register', upload.fields([
                     const { error: insErr } = await supabase
                         .from('photo_matches')
                         .upsert(rows, { onConflict: 'photo_id,guest_id', ignoreDuplicates: true });
-                    if (insErr) console.error('photo_matches (auto) gagal disimpan:', insErr.message);
+                    if (insErr) {
+                        console.error('photo_matches (auto) gagal disimpan:', insErr.message);
+                    } else {
+                        // Ambil URL foto yang cocok untuk ditampilkan langsung
+                        // di halaman pendaftaran (bagian "Pendaftaran Berhasil").
+                        const { data: photoRows } = await supabase
+                            .from('photos')
+                            .select('id, photo_path')
+                            .in('id', [...best.keys()]);
+                        matchedPhotos = (photoRows || []).map((p) => ({
+                            id: p.id,
+                            url: supabase.storage.from('event-photos').getPublicUrl(p.photo_path).data.publicUrl,
+                        }));
+                    }
                 }
             } catch (err) {
                 console.warn('Pencocokan tamu → foto gagal (lanjut tanpa hasil otomatis):', err.message);
@@ -479,7 +493,8 @@ app.post('/api/guests/register', upload.fields([
             access_token,
             gallery_url: `/gallery?token=${access_token}`,
             event_name: event.name,
-            photos_added: addedPhotos
+            photos_added: addedPhotos,
+            matched_photos: matchedPhotos
         });
 
     } catch (error) {
