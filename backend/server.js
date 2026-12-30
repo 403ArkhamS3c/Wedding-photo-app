@@ -359,7 +359,42 @@ app.post('/api/guests/register', upload.fields([
                     embedding: `[${embedding}]`,
                 }]);
             if (faceError) {
-                console.warn('guest_faces gagal disimpan — jalankan database/migrasi-face-recognition.sql di SQL Editor Supabase:', faceError.message);
+                console.warn('guest_faces gagal disimpan — jalankan database/migrasi-embedding-foto.sql di SQL Editor Supabase:', faceError.message);
+            }
+
+            // 6b. Cocokkan embedding tamu baru ke seluruh embedding wajah
+            //     pada foto acara ini (pgvector, sekali query). Hasilnya
+            //     ditulis ke photo_matches — foto lama langsung masuk galeri
+            //     tamu tanpa perlu diproses ulang.
+            try {
+                const { data: matched, error: matchErr } = await supabase.rpc('match_photo_faces', {
+                    query_embedding: `[${embedding}]`,
+                    match_event_id: event.id,
+                    match_threshold: MATCH_THRESHOLD,
+                });
+                if (matchErr) {
+                    console.warn('match_photo_faces gagal — jalankan database/migrasi-embedding-foto.sql di SQL Editor Supabase:', matchErr.message);
+                } else if (Array.isArray(matched) && matched.length > 0) {
+                    // Ambil similarity tertinggi per foto (satu foto bisa
+                    // berisi beberapa wajah yang mirip).
+                    const best = new Map();
+                    for (const m of matched) {
+                        if (!best.has(m.photo_id) || best.get(m.photo_id) < m.similarity) {
+                            best.set(m.photo_id, m.similarity);
+                        }
+                    }
+                    const rows = [...best.entries()].map(([photo_id, similarity]) => ({
+                        photo_id,
+                        guest_id: guest.id,
+                        similarity,
+                    }));
+                    const { error: insErr } = await supabase
+                        .from('photo_matches')
+                        .upsert(rows, { onConflict: 'photo_id,guest_id', ignoreDuplicates: true });
+                    if (insErr) console.error('photo_matches (auto) gagal disimpan:', insErr.message);
+                }
+            } catch (err) {
+                console.warn('Pencocokan tamu → foto gagal (lanjut tanpa hasil otomatis):', err.message);
             }
         }
 
@@ -513,7 +548,9 @@ app.post('/api/photos/upload', requireAuth, upload.fields([
         return res.status(400).json({ error: 'Acara belum dipilih' });
     }
 
-    // JSON berisi koordinat wajah per foto: [{ i, boxes: [{x,y,w,h}] }]
+    // JSON berisi koordinat wajah per foto (deteksi Haar di browser):
+    // [{ i, boxes: [{x,y,w,h}] }] — dipakai sebagai kotak cadangan bila
+    // face-service tidak tersedia.
     let facesMeta = [];
     try {
         facesMeta = JSON.parse(req.body.faces || '[]');
@@ -521,158 +558,195 @@ app.post('/api/photos/upload', requireAuth, upload.fields([
         facesMeta = [];
     }
 
-    // Respon segera dikembalikan agar fotografer tidak menunggu lama;
-    // penyimpanan & pembuatan thumbnail berjalan di latar belakang.
-    res.json({ message: 'Foto diterima, sedang disimpan', total: files.length });
-
-    // Dibungkus waitUntil: Vercel boleh memotong eksekusi begitu respons
-    // terkirim, kecuali pekerjaan ini dijanjikan.
-    waitUntil((async () => {
+    // 1. Simpan tiap foto + catat barisnya SATU PER SATU. Baris photos
+    //    langsung ada begitu file masuk Storage, sehingga dashboard pemilik
+    //    bisa menampilkan foto tanpa menunggu foto lain / thumbnail selesai.
+    //    Balasan "berhasil" hanya diberikan untuk foto yang sudah tercatat.
+    const saved = [];
+    const failed = [];
+    for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        const safeName = (String(file.originalname || 'foto.jpg').replace(/[^\w.\-]+/g, '_').slice(-80)) || 'foto.jpg';
+        const filePath = `${event_id}/${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}_${safeName}`;
         try {
-            // 1. Simpan semua foto ke Storage (paralel per kumpulan kecil)
-            const saved = new Array(files.length);
-            const CHUNK = 8;
-            for (let start = 0; start < files.length; start += CHUNK) {
-                await Promise.all(files.slice(start, start + CHUNK).map(async (file, k) => {
-                    const i = start + k;
-                    const filePath = `${event_id}/${Date.now()}_${i}_${file.originalname}`;
-                    const { error } = await supabase.storage
-                        .from('event-photos')
-                        .upload(filePath, file.buffer, { contentType: file.mimetype });
-                    if (!error) saved[i] = { i, filePath, file };
-                }));
-            }
-            const uploaded = saved.filter(Boolean);
-            if (uploaded.length === 0) {
-                console.error('Semua unggahan foto ke Storage gagal.');
-                return;
-            }
+            const { error: uploadError } = await supabase.storage
+                .from('event-photos')
+                .upload(filePath, file.buffer, { contentType: file.mimetype });
+            if (uploadError) throw uploadError;
 
-            // 2. Catat semua foto sekaligus di tabel photos (belum selesai)
-            const { data: photoRows, error: insertError } = await supabase
+            const { data: row, error: insertError } = await supabase
                 .from('photos')
-                .insert(uploaded.map((s) => ({
-                    event_id,
-                    uploaded_by: uploader_id,
-                    photo_path: s.filePath,
-                    processed: false,
-                })))
-                .select('id, photo_path');
+                .insert({ event_id, uploaded_by: uploader_id, photo_path: filePath, processed: false })
+                .select('id')
+                .single();
+            if (insertError) throw insertError;
 
-            if (insertError) {
-                console.error('Gagal mencatat foto:', insertError.message);
-                return;
-            }
-            const idByPath = {};
-            photoRows.forEach((r) => { idByPath[r.photo_path] = r.id; });
-
-            // 3. Buat thumbnail: crop wajah bila ada, foto utuh bila tidak
-            const faceRows = [];
-            const doneIds = [];
-            for (const s of uploaded) {
-                const photoId = idByPath[s.filePath];
-                if (!photoId) continue;
-                doneIds.push(photoId);
-
-                const meta = facesMeta.find((m) => m && m.i === s.i);
-                const boxes = meta && Array.isArray(meta.boxes) ? meta.boxes : [];
-                try {
-                    if (boxes.length > 0) {
-                        for (let k = 0; k < boxes.length; k++) {
-                            const thumbPath = `${event_id}/${photoId}_f${k}.jpg`;
-                            const thumb = await cropFaceThumb(s.file.buffer, boxes[k]);
-                            const { error } = await supabase.storage.from('event-photos')
-                                .upload(thumbPath, thumb, { contentType: 'image/jpeg' });
-                            if (!error) faceRows.push({ photo_id: photoId, image_path: thumbPath, kind: 'face' });
-                        }
-                    } else {
-                        const thumbPath = `${event_id}/${photoId}_f0.jpg`;
-                        const thumb = await wholePhotoThumb(s.file.buffer);
-                        const { error } = await supabase.storage.from('event-photos')
-                            .upload(thumbPath, thumb, { contentType: 'image/jpeg' });
-                        if (!error) faceRows.push({ photo_id: photoId, image_path: thumbPath, kind: 'photo' });
-                    }
-                } catch (err) {
-                    console.error(`Gagal membuat thumbnail ${s.file.originalname}:`, err.message);
-                }
-            }
-
-            // 4. Simpan daftar thumbnail di tabel photo_faces.
-            //    Bila tabel belum ada, jalankan database/migrasi-tanpa-ai.sql
-            //    di SQL Editor Supabase (foto tetap tersimpan; galeri tamu
-            //    otomatis memakai foto utuh sebagai cadangan).
-            if (faceRows.length > 0) {
-                const { error: faceError } = await supabase.from('photo_faces').insert(faceRows);
-                if (faceError) {
-                    console.error('photo_faces gagal disimpan — jalankan database/migrasi-tanpa-ai.sql di SQL Editor Supabase:', faceError.message);
-                }
-            }
-
-            // 5. Tandai foto selesai diproses
-            if (doneIds.length > 0) {
-                await supabase.from('photos').update({ processed: true }).in('id', doneIds);
-            }
-
-            // 6. (Mode lokal) Pencocokan otomatis — DeepFace + vector
-            //    similarity: face-service mengekstrak embedding tiap wajah
-            //    pada foto, lalu fungsi pgvector match_face membandingkannya
-            //    dengan vektor wajah tamu se-acara (cosine >= threshold).
-            //    Hasilnya ditulis ke photo_matches (foto langsung muncul di
-            //    galeri tamu). Tanpa FACE_SERVICE_URL (kondisi Vercel)
-            //    langkah ini dilewati — tamu memilih manual seperti biasa.
-            if (FACE_SERVICE_URL && uploaded.length > 0) {
-                let matchCount = 0;
-                let warnedRpc = false;
-                for (const s of uploaded) {
-                    const photoId = idByPath[s.filePath];
-                    if (!photoId) continue;
-
-                    const det = await callFaceService('/detect-multiple', 'foto', s.file.buffer, s.file.originalname, 30000);
-                    if (!det.ok || !det.data || !Array.isArray(det.data.embeddings)) continue;
-
-                    for (const emb of det.data.embeddings) {
-                        const { data: matches, error: rpcErr } = await supabase.rpc('match_face', {
-                            query_embedding: `[${emb}]`,
-                            match_event_id: event_id,
-                            match_threshold: MATCH_THRESHOLD,
-                        });
-                        if (rpcErr) {
-                            if (!warnedRpc) {
-                                warnedRpc = true;
-                                console.warn('match_face gagal — jalankan database/migrasi-face-recognition.sql di SQL Editor Supabase:', rpcErr.message);
-                            }
-                            continue;
-                        }
-                        if (!matches || matches.length === 0) continue;
-
-                        // upsert dengan ignoreDuplicates: aman dijalankan
-                        // berulang (unique constraint photo_id+guest_id).
-                        const rows = matches.map((m) => ({
-                            photo_id: photoId,
-                            guest_id: m.guest_id,
-                            similarity: m.similarity,
-                        }));
-                        const { error: insErr } = await supabase
-                            .from('photo_matches')
-                            .upsert(rows, { onConflict: 'photo_id,guest_id', ignoreDuplicates: true });
-                        if (insErr) {
-                            console.error('photo_matches gagal disimpan:', insErr.message);
-                        } else {
-                            matchCount += rows.length;
-                        }
-                    }
-                }
-                if (matchCount > 0) {
-                    console.log(`Pencocokan otomatis: ${matchCount} pasangan foto-tamu masuk galeri.`);
-                }
-            }
-
-            console.log(`Batch selesai: ${uploaded.length}/${files.length} foto, ${faceRows.length} thumbnail.`);
-        } catch (error) {
-            console.error('Gagal memproses batch unggahan:', error.message);
+            const meta = facesMeta.find((m) => m && m.i === i);
+            saved.push({
+                photoId: row.id,
+                eventId: event_id,
+                filePath,
+                file,
+                boxes: meta && Array.isArray(meta.boxes) ? meta.boxes : [],
+            });
+        } catch (err) {
+            console.error(`Gagal menyimpan foto ${file.originalname}:`, err.message || err);
+            failed.push({ name: file.originalname, error: err.message || String(err) });
         }
+    }
+
+    if (saved.length === 0) {
+        return res.status(502).json({
+            error: 'Semua foto gagal disimpan. Coba lagi.',
+            failed_files: failed.map((f) => f.name),
+        });
+    }
+
+    // 2. Balas segera setelah baris tercatat; thumbnail + embedding + match
+    //    berjalan di latar belakang dan tidak pernah menggagalkan unggahan.
+    res.json({
+        message: 'Foto tersimpan',
+        total: files.length,
+        saved: saved.length,
+        failed: failed.length,
+        failed_files: failed.map((f) => f.name),
+    });
+
+    waitUntil((async () => {
+        for (const s of saved) {
+            await processUploadedPhoto(s);
+        }
+        console.log(`Batch selesai: ${saved.length}/${files.length} foto tercatat.`);
     })());
 });
+
+// ==========================================
+// PEMROSESAN LATAR FOTO FOTOGRAFER
+// ==========================================
+// Untuk satu foto yang barisnya sudah tercatat:
+//   1. minta face-service mendeteksi wajah + embedding (mode lokal);
+//   2. buat thumbnail (kotak face-service, cadangan kotak Haar browser);
+//   3. simpan embedding ke photo_face_embeddings (jika ada);
+//   4. cocokkan embedding foto → guest_faces acara → photo_matches;
+//   5. tandai processed = true.
+async function processUploadedPhoto({ photoId, eventId, filePath, file, boxes: browserBoxes }) {
+    try {
+        // 1. Deteksi wajah + embedding dari face-service.
+        //    Bila service mati / belum jalan → facesOut kosong, thumbnail
+        //    memakai kotak Haar dari browser dan pencocokan otomatis dilewati.
+        let facesOut = [];
+        if (FACE_SERVICE_URL) {
+            const det = await callFaceService('/detect-multiple', 'foto', file.buffer, file.originalname, 30000);
+            if (det.ok && det.data) {
+                if (Array.isArray(det.data.faces)) {
+                    facesOut = det.data.faces.filter((f) => f && Array.isArray(f.embedding));
+                } else if (Array.isArray(det.data.embeddings)) {
+                    facesOut = det.data.embeddings.map((e) => ({ embedding: e, box: null }));
+                }
+            }
+        }
+
+        // 2. Thumbnail: utamakan kotak dari model wajah (selaras dengan
+        //    embedding), jatuh ke kotak Haar browser bila tidak ada.
+        const modelBoxes = facesOut.map((f) => f.box).filter(Boolean);
+        const thumbBoxes = modelBoxes.length > 0
+            ? modelBoxes
+            : (Array.isArray(browserBoxes) ? browserBoxes : []);
+        const faceRows = [];
+        try {
+            if (thumbBoxes.length > 0) {
+                for (let k = 0; k < thumbBoxes.length; k++) {
+                    const thumbPath = `${eventId}/${photoId}_f${k}.jpg`;
+                    const thumb = await cropFaceThumb(file.buffer, thumbBoxes[k]);
+                    const { error } = await supabase.storage.from('event-photos')
+                        .upload(thumbPath, thumb, { contentType: 'image/jpeg' });
+                    if (!error) faceRows.push({ photo_id: photoId, image_path: thumbPath, kind: 'face' });
+                }
+            } else {
+                const thumbPath = `${eventId}/${photoId}_f0.jpg`;
+                const thumb = await wholePhotoThumb(file.buffer);
+                const { error } = await supabase.storage.from('event-photos')
+                    .upload(thumbPath, thumb, { contentType: 'image/jpeg' });
+                if (!error) faceRows.push({ photo_id: photoId, image_path: thumbPath, kind: 'photo' });
+            }
+            if (faceRows.length > 0) {
+                const { error: faceError } = await supabase.from('photo_faces').insert(faceRows);
+                if (faceError) console.error('photo_faces gagal disimpan:', faceError.message);
+            }
+        } catch (err) {
+            console.error(`Gagal membuat thumbnail ${file.originalname}:`, err.message);
+        }
+
+        // 3. Simpan embedding wajah foto (sekali saja per wajah) + cocokkan
+        //    ke seluruh tamu acara → photo_matches.
+        if (facesOut.length > 0) {
+            const embRows = facesOut.map((f, idx) => ({
+                photo_id: photoId,
+                face_index: idx,
+                box: f.box || null,
+                embedding: `[${f.embedding}]`,
+                model: 'ArcFace',
+            }));
+            const { error: embError } = await supabase
+                .from('photo_face_embeddings')
+                .upsert(embRows, { onConflict: 'photo_id,face_index', ignoreDuplicates: true });
+            if (embError) {
+                console.warn('photo_face_embeddings gagal disimpan — jalankan database/migrasi-embedding-foto.sql di SQL Editor Supabase:', embError.message);
+            }
+
+            const matchRows = [];
+            let warnedRpc = false;
+            for (const f of facesOut) {
+                const { data: matches, error: rpcErr } = await supabase.rpc('match_face', {
+                    query_embedding: `[${f.embedding}]`,
+                    match_event_id: eventId,
+                    match_threshold: MATCH_THRESHOLD,
+                });
+                if (rpcErr) {
+                    if (!warnedRpc) {
+                        warnedRpc = true;
+                        console.warn('match_face gagal — jalankan database/migrasi-face-recognition.sql di SQL Editor Supabase:', rpcErr.message);
+                    }
+                    continue;
+                }
+                for (const m of (matches || [])) {
+                    matchRows.push({
+                        photo_id: photoId,
+                        guest_id: m.guest_id,
+                        similarity: m.similarity,
+                    });
+                }
+            }
+            if (matchRows.length > 0) {
+                // Ambil similarity tertinggi per tamu untuk foto ini.
+                const best = new Map();
+                for (const r of matchRows) {
+                    if (!best.has(r.guest_id) || best.get(r.guest_id) < r.similarity) {
+                        best.set(r.guest_id, r.similarity);
+                    }
+                }
+                const rows = [...best.entries()].map(([guest_id, similarity]) => ({
+                    photo_id: photoId,
+                    guest_id,
+                    similarity,
+                }));
+                const { error: insErr } = await supabase
+                    .from('photo_matches')
+                    .upsert(rows, { onConflict: 'photo_id,guest_id', ignoreDuplicates: true });
+                if (insErr) {
+                    console.error('photo_matches gagal disimpan:', insErr.message);
+                } else {
+                    console.log(`Pencocokan otomatis: ${rows.length} pasangan foto-tamu masuk galeri.`);
+                }
+            }
+        }
+
+        // 4. Tandai selesai diproses.
+        await supabase.from('photos').update({ processed: true }).eq('id', photoId);
+    } catch (error) {
+        console.error(`Gagal memproses foto ${filePath}:`, error.message);
+    }
+}
 
 // ==========================================
 // ENDPOINT: TAMU MEMILIH / MENGELUARKAN FOTO

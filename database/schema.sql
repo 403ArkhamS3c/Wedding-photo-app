@@ -19,6 +19,10 @@
 --       database/migrasi-tanpa-ai.sql — tidak ada lagi penyimpanan vektor/
 --       biometrik; pencocokan digantikan pilihan manual tamu di galeri.
 --     * tabel BARU photo_faces menyimpan thumbnail crop wajah (lihat 1.8).
+--   UPDATE Desember 2026 (embedding foto, mode lokal):
+--     * database/migrasi-embedding-foto.sql MEMULIHKAN guest_faces +
+--       match_face() dan menambah photo_face_embeddings + match_photo_faces()
+--       (lihat 1.9 dan bagian 3). Tabel embedding hanya untuk service_role.
 -- =============================================================================
 
 -- -----------------------------------------------------------------------------
@@ -78,9 +82,9 @@ create table public.guests (
 -- [terverifikasi] guests_access_token_key -> unique.
 -- [terverifikasi] tanpa trigger: access_token wajib diisi aplikasi.
 
--- 1.5 (DIHAPUS) Embedding wajah tamu — tabel guest_faces + index HNSW +
---     fungsi match_face dihapus oleh database/migrasi-tanpa-ai.sql
---     (Desember 2026): aplikasi tidak lagi menyimpan template biometrik.
+-- 1.5 (DIPULIHKAN) Embedding wajah tamu — guest_faces + index HNSW +
+--     fungsi match_face() dipulihkan oleh database/migrasi-embedding-foto.sql
+--     untuk pencocokan otomatis mode lokal (lihat file migrasi untuk DDL).
 
 -- 1.6 Foto acara yang diunggah fotografer
 --     processed = true setelah thumbnail (crop wajah/foto utuh) dibuat
@@ -112,6 +116,23 @@ create table public.photo_faces (
     kind       text not null default 'face' check (kind in ('face', 'photo'))
 );
 
+-- 1.9 Embedding wajah pada foto acara (mode lokal, dibuat oleh
+--     database/migrasi-embedding-foto.sql) — TERPISAH dari photo_faces
+--     karena tabel itu dapat dibaca publik. Hanya service_role yang boleh
+--     membaca/menulis. Satu baris per wajah per foto.
+create table public.photo_face_embeddings (
+    id         uuid primary key default gen_random_uuid(),
+    photo_id   uuid not null references public.photos (id) on delete cascade,
+    face_index integer not null default 0,
+    box        jsonb,
+    embedding  vector(512) not null,
+    model      text not null default 'ArcFace',
+    created_at timestamptz not null default now(),
+    unique (photo_id, face_index)
+);
+-- index: photo_face_embeddings_photo_id_idx, HNSW
+--        photo_face_embeddings_embedding_idx (vector_cosine_ops)
+
 -- -----------------------------------------------------------------------------
 -- 2. Index
 -- -----------------------------------------------------------------------------
@@ -121,9 +142,12 @@ create index if not exists photo_faces_photo_id_idx
 -- -----------------------------------------------------------------------------
 -- 3. Fungsi pencocokan
 -- -----------------------------------------------------------------------------
--- (DIHAPUS) fungsi match_face + index HNSW pada guest_faces dihapus oleh
--- database/migrasi-tanpa-ai.sql. Pencocokan kini sepenuhnya dipilih tamu:
--- backend menulis photo_matches lewat POST /api/gallery/claim.
+-- (dipulihkan/dibuat oleh database/migrasi-embedding-foto.sql)
+--   match_face(query_embedding, match_event_id, match_threshold)
+--     → guest_id, similarity (embedding foto vs seluruh tamu se-acara)
+--   match_photo_faces(query_embedding, match_event_id, match_threshold)
+--     → photo_id, face_id, similarity (embedding tamu vs wajah foto se-acara)
+-- Keduanya cosine similarity pgvector (1 - jarak cosine), hanya service_role.
 
 -- -----------------------------------------------------------------------------
 -- 4. Row Level Security
@@ -166,6 +190,8 @@ alter table public.guests             enable row level security;
 alter table public.photos             enable row level security;
 alter table public.photo_matches      enable row level security;
 alter table public.photo_faces        enable row level security;
+-- photo_face_embeddings: RLS aktif tanpa policy publik (hanya service_role) —
+-- dibuat oleh database/migrasi-embedding-foto.sql.
 -- service_role tetap melewati RLS (tidak memakai FORCE).
 
 -- --- profiles ---------------------------------------------------------------

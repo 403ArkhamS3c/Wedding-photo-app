@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useLocation } from 'react-router-dom';
 import { createClient } from '@supabase/supabase-js';
 import { Copy, Check, QrCode, Image as ImageIcon, Users, RefreshCw, LogOut, Download, Trash2 } from 'lucide-react';
@@ -27,6 +27,8 @@ export default function PemilikDashboard() {
 
   // Cegah dua pengambilan detail berjalan bersamaan (penyegaran otomatis)
   const detailInFlight = useRef(false);
+  const pendingDetailRefresh = useRef(false);
+  const requestedDetailEvent = useRef(null);
 
   // Konfirmasi: keluar & hapus acara
   const [showLogout, setShowLogout] = useState(false);
@@ -72,9 +74,15 @@ export default function PemilikDashboard() {
   };
 
   // Fetch statistik dan galeri foto acara
-  // inFlight → cegah pemanggilan berjalan bersamaan (siklus penyegaran otomatis)
-  const fetchEventDetails = async (eventId) => {
-    if (detailInFlight.current) return;
+  // inFlight → cegah pemanggilan berjalan bersamaan (siklus penyegaran
+  // otomatis / realtime); permintaan yang datang saat sibuk dijalankan
+  // sekali lagi setelah selesai agar perubahan terbaru tidak terlewat.
+  const fetchEventDetails = useCallback(async function load(eventId) {
+    requestedDetailEvent.current = eventId;
+    if (detailInFlight.current) {
+      pendingDetailRefresh.current = true;
+      return;
+    }
     detailInFlight.current = true;
     try {
       // 1. Hitung Tamu Terdaftar
@@ -88,6 +96,9 @@ export default function PemilikDashboard() {
         .from('photos')
         .select('id, photo_path, processed')
         .eq('event_id', eventId);
+
+      // Acara lain sudah dipilih saat query berjalan — jangan timpa tampilan
+      if (requestedDetailEvent.current !== eventId) return;
 
       const totalPhotos = photoData ? photoData.length : 0;
       const processedPhotos = photoData ? photoData.filter(p => p.processed).length : 0;
@@ -110,8 +121,13 @@ export default function PemilikDashboard() {
       }
     } finally {
       detailInFlight.current = false;
+      if (pendingDetailRefresh.current) {
+        pendingDetailRefresh.current = false;
+        const nextId = requestedDetailEvent.current;
+        if (nextId) load(nextId);
+      }
     }
-  };
+  }, []);
 
   // Buat Acara Baru via Backend API
   const handleCreateEvent = async (e) => {
@@ -227,24 +243,36 @@ export default function PemilikDashboard() {
     if (selectedEvent) {
       fetchEventDetails(selectedEvent.id);
 
-      // Fotografer mengunggah di latar belakang setelah respons "berhasil" —
-      // segarkan otomatis agar foto baru muncul tanpa klik Segarkan manual.
       const refresh = () => {
         if (document.visibilityState === 'visible') {
           fetchEventDetails(selectedEvent.id);
         }
       };
-      const intervalId = setInterval(refresh, 30000);
+
+      // Realtime: foto baru/berubah dari fotografer langsung memicu muat ulang
+      const channel = supabase
+        .channel(`photos-event-${selectedEvent.id}`)
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'photos', filter: `event_id=eq.${selectedEvent.id}` },
+          refresh
+        )
+        .subscribe();
+
+      // Cadangan bila realtime belum aktif di project Supabase: polling 5 dtk
+      // selama tab terlihat, plus saat tab kembali fokus.
+      const intervalId = setInterval(refresh, 5000);
       document.addEventListener('visibilitychange', refresh);
       window.addEventListener('focus', refresh);
       return () => {
         clearInterval(intervalId);
         document.removeEventListener('visibilitychange', refresh);
         window.removeEventListener('focus', refresh);
+        supabase.removeChannel(channel);
       };
     }
     return undefined;
-  }, [selectedEvent]);
+  }, [selectedEvent, fetchEventDetails]);
 
   if (loading) {
     return (

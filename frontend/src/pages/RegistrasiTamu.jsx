@@ -527,8 +527,8 @@ export default function RegistrasiTamu() {
                 />
                 <span className="text-sm leading-snug">
                   Saya menyetujui penyimpanan &amp; penayangan foto saya pada acara ini: selfie
-                  disimpan untuk identifikasi tamu, dan foto acara tampil di galeri tamu acara
-                  pernikahan ini.
+                  disimpan untuk identifikasi tamu dan pencocokan foto otomatis, dan foto acara
+                  tampil di galeri tamu acara pernikahan ini.
                 </span>
               </label>
             </div>

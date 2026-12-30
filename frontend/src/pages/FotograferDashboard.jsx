@@ -7,7 +7,7 @@ import Toast from '../components/Toast';
 import Field from '../components/Field';
 import Brand from '../components/Brand';
 import ConfirmDialog from '../components/ConfirmDialog';
-import { compressImages } from '../utils/compressImage';
+import { compressImage } from '../utils/compressImage';
 import { detectFaces, preloadFaceDetector } from '../utils/faceDetect';
 import { API_URL } from '../lib/api';
 import { getAuthUser } from '../lib/auth';
@@ -143,72 +143,87 @@ export default function FotograferDashboard() {
     }
   };
 
-  // Unggah foto batch ke Backend API
+  // Unggah foto satu per satu ke Backend API.
+  // Tiap foto langsung disimpan & dicatat di server sehingga muncul di
+  // dashboard pemilik tanpa menunggu foto terakhir dalam batch selesai.
   const handleBatchUpload = async (e) => {
     e.preventDefault();
     if (files.length === 0 || !selectedEvent) return;
 
+    const list = Array.from(files);
     setUploading(true);
-    setUploadStatus('Mengompresi foto...');
-    show('Mengompresi foto sebelum dikirim...');
+    setUploadStatus('Menyiapkan deteksi wajah (unduhan pertama ±10 MB)...');
+
+    let uploaded = 0;
+    let failed = 0;
+    let withFace = 0;
+    let lastError = '';
 
     try {
-      // Kompresi dulu — backend di Vercel menolak body > 4,5 MB
-      const compressed = await compressImages(Array.from(files));
-
-      // Deteksi wajah memakai Haar cascade di browser (metode klasik
-      // Viola–Jones, metode klasik). Koordinat wajah dikirim sebagai JSON kecil
-      // agar backend bisa membuat thumbnail crop-nya.
-      setUploadStatus('Menyiapkan deteksi wajah (unduhan pertama ±10 MB)...');
       await preloadFaceDetector().catch(() => {});
 
-      const facesMeta = [];
-      let withFace = 0;
-      for (let i = 0; i < compressed.length; i++) {
-        setUploadStatus(`Mendeteksi wajah — foto ${i + 1}/${compressed.length}...`);
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token || '';
+
+      for (let i = 0; i < list.length; i++) {
+        setUploadStatus(`Memproses foto ${i + 1}/${list.length}...`);
+        // Beri jeda agar UI sempat memperbarui status
+        await new Promise((r) => setTimeout(r, 0));
+
+        const compressed = await compressImage(list[i]);
+
+        // Deteksi wajah Haar cascade di browser — koordinat hanya dipakai
+        // sebagai cadangan thumbnail bila face-service tidak tersedia.
         let boxes = [];
         try {
-          boxes = await detectFaces(compressed[i]);
+          boxes = await detectFaces(compressed);
         } catch {
-          boxes = []; // detektor gagal dimuat → foto tampil sebagai foto utuh
+          boxes = [];
         }
         if (boxes.length > 0) withFace++;
-        facesMeta.push({ i, boxes });
-        // Beri jeda agar UI tidak membeku saat memproses banyak foto
-        await new Promise((r) => setTimeout(r, 0));
+
+        const formData = new FormData();
+        formData.append('event_id', selectedEvent.id);
+        formData.append('photos', compressed);
+        formData.append('faces', JSON.stringify([{ i: 0, boxes }]));
+
+        setUploadStatus(`Mengunggah foto ${i + 1}/${list.length}...`);
+        try {
+          const response = await fetch(`${API_URL}/photos/upload`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${token}` },
+            body: formData,
+          });
+          const result = await response.json().catch(() => ({}));
+          if (response.ok) {
+            uploaded++;
+            fetchEventStats(selectedEvent.id);
+          } else {
+            failed++;
+            lastError = response.status === 413
+              ? 'Foto terlalu besar. Kirim lebih sedikit foto sekaligus (maks ±4 MB total).'
+              : (result.error || `Gagal mengunggah foto ${i + 1}`);
+          }
+        } catch (err) {
+          failed++;
+          lastError = 'Terjadi kesalahan jaringan: ' + err.message;
+        }
       }
 
-      const formData = new FormData();
-      formData.append('event_id', selectedEvent.id);
-      compressed.forEach((file) => {
-        formData.append('photos', file);
-      });
-      formData.append('faces', JSON.stringify(facesMeta));
-
-      setUploadStatus('Mengunggah foto ke server...');
-
-      const { data: { session } } = await supabase.auth.getSession();
-      const response = await fetch(`${API_URL}/photos/upload`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${session?.access_token || ''}` },
-        body: formData
-      });
-
-      const result = await response.json();
-      if (response.ok) {
+      if (uploaded > 0) {
         const faceNote = withFace > 0 ? ` ${withFace} foto berisi wajah terdeteksi.` : '';
-        setUploadStatus(`Berhasil! ${files.length} foto diunggah.${faceNote}`);
-        show(`${files.length} foto diunggah. Siap ditampilkan di galeri tamu!`);
+        setUploadStatus(`Berhasil! ${uploaded} foto tersimpan.${faceNote}${failed > 0 ? ` ${failed} foto gagal.` : ''}`);
+        show(`${uploaded} foto tersimpan. Siap ditampilkan di galeri tamu!`);
+        if (failed > 0 && lastError) show(lastError);
         setFiles([]);
-        setTimeout(() => setUploadStatus(''), 5000);
         fetchEventStats(selectedEvent.id);
-      } else if (response.status === 413) {
-        show('Foto terlalu besar. Kirim lebih sedikit foto sekaligus (maks ±4 MB total).');
+        setTimeout(() => setUploadStatus(''), 5000);
       } else {
-        show(result.error || 'Gagal mengunggah foto');
+        setUploadStatus('');
+        show(lastError || 'Gagal mengunggah foto.');
       }
     } catch (err) {
-      show('Terjadi kesalahan jaringan: ' + err.message);
+      show('Terjadi kesalahan: ' + err.message);
     } finally {
       setUploading(false);
     }

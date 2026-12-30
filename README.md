@@ -181,14 +181,17 @@ wedding-photo-app/
 
 ### 0. Jalankan migrasi database (sekali jalan)
 
-Buka **Supabase Dashboard → project → SQL Editor** dan **Run** dua file ini
-(urutan bebas, keduanya idempoten):
+Buka **Supabase Dashboard → project → SQL Editor** dan **Run** file-file ini
+(urutan bebas, semuanya idempoten):
 
 1. [`database/migrasi-tanpa-ai.sql`](database/migrasi-tanpa-ai.sql) —
    membuat tabel thumbnail `photo_faces` (galeri menampilkan crop wajah).
-2. [`database/migrasi-face-recognition.sql`](database/migrasi-face-recognition.sql) —
-   membuat ekstensi **pgvector**, tabel `guest_faces` (vektor wajah tamu),
-   index HNSW, dan fungsi `match_face()` untuk cosine similarity.
+2. [`database/migrasi-embedding-foto.sql`](database/migrasi-embedding-foto.sql) —
+   memulihkan ekstensi **pgvector**, tabel `guest_faces`, index HNSW, fungsi
+   `match_face()`, serta membuat tabel `photo_face_embeddings` dan fungsi
+   `match_photo_faces()` untuk pencocokan otomatis dua arah (tamu ↔ foto).
+   File ini juga mencakup isi `migrasi-face-recognition.sql` bila tabel
+   `guest_faces` sudah terhapus lebih dulu.
 
 > Tanpa migrasi (1) galeri memakai cadangan foto utuh; tanpa migrasi (2)
 > mode lokal tetap jalan tetapi pencocokan otomatis dilewati (pilihan manual
@@ -297,11 +300,20 @@ Ada dua mode yang memakai tabel alur sama; penentunya ada atau tidaknya
 
 | Tahap | Siapa | Cara kerja |
 |---|---|---|
-| 1. Registrasi tamu | Tamu → backend → face-service | Selfie dikirim ke `POST /encode`; DeepFace (**ArcFace**) mengekstrak **embedding 512 dimensi**, dengan validasi kualitas (tidak buram, tidak terlalu gelap, tepat satu wajah) → vektor disimpan ke `guest_faces` (pgvector) |
-| 2. Unggah foto | Fotografer (browser) | Foto dikompresi (maks. 1920 px, JPEG 82%); **deteksi kotak wajah Haar cascade** di Web Worker menghasilkan koordinat untuk thumbnail; upload ke backend |
-| 3. Ekstraksi wajah foto | Backend → face-service | `POST /detect-multiple` menghasilkan embedding tiap wajah pada foto (di latar belakang, setelah thumbnail jadi) |
-| 4. Pencocokan | Backend → Supabase | Fungsi `match_face()` membandingkan embedding foto dengan seluruh vektor tamu se-acara memakai **cosine similarity** (`1 - jarak cosine`) — yang nilainya ≥ `MATCH_THRESHOLD` (default **0,68**) ditulis ke `photo_matches`, foto langsung muncul di galeri tamu |
-| 5. Pilih/keluarkan | Tamu (browser) | Tamu tetap bebas menambah atau mengeluarkan foto sendiri kapan saja |
+| 1. Unggah foto | Fotografer (browser) | Foto dikompresi (maks. 1920 px, JPEG 82%) dan **dikirim satu per satu** — tiap foto yang selesai tersimpan langsung muncul di dashboard pemilik tanpa menunggu foto lain. Deteksi kotak wajah Haar cascade di Web Worker menjadi cadangan thumbnail. |
+| 2. Simpan per foto | Backend | Tiap file masuk bucket `event-photos` lalu barisnya langsung dicatat di tabel `photos`; balasan sukses hanya untuk foto yang sudah tercatat. Thumbnail, embedding, dan pencocokan berjalan di latar belakang. |
+| 3. Deteksi + embedding foto | Backend → face-service | `POST /detect-multiple` mengembalikan **kotak wajah + embedding 512 dimensi** tiap wajah. Thumbnail crop dibuat dari kotak itu; embedding disimpan ke `photo_face_embeddings` (hanya bisa diakses backend). |
+| 4. Pencocokan arah foto → tamu | Backend → Supabase | Fungsi `match_face()` membandingkan embedding wajah foto dengan `guest_faces` se-acara memakai **cosine similarity** (`1 - jarak cosine`); nilai ≥ `MATCH_THRESHOLD` (default **0,68**) ditulis ke `photo_matches`. |
+| 5. Registrasi tamu | Tamu → backend → face-service | Selfie dikirim ke `POST /encode`; DeepFace (**ArcFace**) mengekstrak embedding 512 dimensi dengan validasi kualitas (tidak buram, tidak terlalu gelap, tepat satu wajah) → vektor disimpan ke `guest_faces`, lalu `match_photo_faces()` mencocokkannya ke seluruh `photo_face_embeddings` acara dalam satu query cepat dan menulis hasilnya ke `photo_matches`. Foto lama langsung cocok tanpa diproses ulang. |
+| 6. Pilih/keluarkan | Tamu (browser) | Tamu tetap bebas menambah atau mengeluarkan foto sendiri kapan saja |
+
+Untuk melengkapi embedding foto lama (sebelum fitur ini aktif), jalankan
+sekali dari folder `backend` saat face-service hidup:
+
+```bash
+node backfill-embeddings.js
+# atau satu acara saja: node backfill-embeddings.js --event <event_id>
+```
 
 ### Mode daring — Vercel (tanpa face-service, pemilihan manual)
 
@@ -443,8 +455,8 @@ Supabase; tanpa token → `401`. Endpoint bertanda **token galeri** menerima
 | DELETE | `/api/events/:id` | hapus acara — **JWT wajib** + wajib pemilik; data turunan ikut terhapus |
 | POST | `/api/profiles/ensure` | buat baris profil saat login pertama — **JWT wajib** |
 | GET | `/api/guests/event-preview` | pratinjau acara untuk halaman registrasi (query `code`) — publik: nama acara, apakah fotografer sudah unggah foto, maks 6 URL foto |
-| POST | `/api/guests/register` | registrasi tamu (multipart: `selfie` opsional + `photo` maks 5) — publik, divalidasi `guest_code`; minimal satu berkas wajib; pada mode lokal selfie diekstrak menjadi embedding; foto tamu masuk galeri dengan `uploaded_by = NULL` (tidak pernah menimpa foto lama) |
-| POST | `/api/photos/upload` | unggah foto (multipart: `photos` maks. 50 file + `faces` JSON koordinat wajah) — **JWT wajib**; pada mode lokal foto dikirim ke face-service untuk pencocokan otomatis di latar belakang |
+| POST | `/api/guests/register` | registrasi tamu (multipart: `selfie` opsional + `photo` maks 5) — publik, divalidasi `guest_code`; minimal satu berkas wajib; pada mode lokal selfie diekstrak menjadi embedding lalu dicocokkan ke embedding wajah foto acara; foto tamu masuk galeri dengan `uploaded_by = NULL` (tidak pernah menimpa foto lama) |
+| POST | `/api/photos/upload` | unggah foto (multipart: `photos` maks. 50 file + `faces` JSON koordinat cadangan) — **JWT wajib**; tiap foto disimpan & dicatat satu per satu sebelum balasan sukses; pada mode lokal thumbnail, embedding, dan pencocokan otomatis berjalan di latar belakang |
 | POST | `/api/gallery/claim` | tamu memilih foto masuk galerinya — **token galeri** |
 | DELETE | `/api/gallery/claim` | tamu mengeluarkan foto dari galerinya — **token galeri** |
 
@@ -454,18 +466,20 @@ Supabase; tanpa token → `401`. Endpoint bertanda **token galeri** menerima
 |---|---|---|
 | GET | `/health` | cek status service |
 | POST | `/encode` | selfie → embedding ArcFace (validasi kualitas: ketajaman ≥ 40, kecerahan 60–200, tepat satu wajah — pesan galat menjelaskan sebabnya) |
-| POST | `/detect-multiple` | foto acara → daftar embedding tiap wajah (confidence ≥ 0,8) |
+| POST | `/detect-multiple` | foto acara → daftar wajah `{ embedding, box }` tiap wajah (confidence ≥ 0,8); `embeddings` tetap disertakan untuk kompatibilitas |
 
 ## Tabel Database
 
-`profiles` · `events` · `guests` · `photos` · `photo_matches` · `photo_faces` · `guest_faces` · `event_photographers`
+`profiles` · `events` · `guests` · `photos` · `photo_matches` · `photo_faces` · `photo_face_embeddings` · `guest_faces` · `event_photographers`
 
 Skema lengkap (DDL, index, policy RLS, bucket Storage) ada di
-[`database/schema.sql`](database/schema.sql). Dua migrasi sekali jalan:
+[`database/schema.sql`](database/schema.sql). Migrasi sekali jalan:
 
 - [`database/migrasi-tanpa-ai.sql`](database/migrasi-tanpa-ai.sql) — tabel thumbnail `photo_faces`;
-- [`database/migrasi-face-recognition.sql`](database/migrasi-face-recognition.sql) —
-  pgvector + `guest_faces` + fungsi `match_face()` (wajib untuk mode lokal).
+- [`database/migrasi-embedding-foto.sql`](database/migrasi-embedding-foto.sql) —
+  pgvector + `guest_faces` + `match_face()` + `photo_face_embeddings` +
+  `match_photo_faces()` (wajib untuk mode lokal; sekaligus memulihkan
+  `guest_faces` bila sudah terhapus).
 
 Keduanya dijalankan di SQL Editor Supabase, lihat langkah 0 di
 [Cara Menjalankan](#cara-menjalankan).

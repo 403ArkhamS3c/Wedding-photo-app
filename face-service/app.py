@@ -96,14 +96,28 @@ async def detect_multiple(foto: UploadFile = File(...)):
             enforce_detection=False
         )
         
-        # Menyaring wajah yang memiliki tingkat kepercayaan deteksi yang layak
-        embeddings = []
+        # Menyaring wajah yang memiliki tingkat kepercayaan deteksi yang layak.
+        # Kotak wajah (facial_area) ikut dikembalikan agar backend bisa
+        # memasangkan tiap embedding dengan crop thumbnail yang tepat.
+        faces_out = []
         for face in faces:
             # DeepFace mengembalikan confidence score jika tersedia
             if face.get("face_confidence", 1.0) > 0.8:
-                embeddings.append(face["embedding"])
-                
-        return {"embeddings": embeddings}
+                area = face.get("facial_area") or {}
+                box = None
+                if all(k in area for k in ("x", "y", "w", "h")):
+                    box = {
+                        "x": int(area["x"]),
+                        "y": int(area["y"]),
+                        "w": int(area["w"]),
+                        "h": int(area["h"]),
+                    }
+                faces_out.append({"embedding": face["embedding"], "box": box})
+
+        return {
+            "faces": faces_out,
+            "embeddings": [f["embedding"] for f in faces_out],
+        }
     except Exception as e:
         # Jika ada error atau tidak ada wajah terdeteksi, kembalikan list kosong
-        return {"embeddings": []}
+        return {"faces": [], "embeddings": []}
