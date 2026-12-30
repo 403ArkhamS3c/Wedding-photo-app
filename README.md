@@ -60,13 +60,27 @@ tersedia sebagai jalur utama dan cadangan. Lihat
   login Google). Akun non-admin ditolak dan sesinya dibersihkan; admin masuk
   ke `/admin`. Admin yang sudah login dan membuka `/pemilik`/`/fotografer`
   dialihkan kembali ke `/admin`.
-- Akun admin tidak bisa didaftarkan dari halaman login. Admin pertama dibuat
-  manual sekali di SQL Editor Supabase:
+- Akun admin tidak bisa didaftarkan dari halaman login. Admin pertama dijadikan
+  manual sekali lewat SQL Editor Supabase memakai
+  [`database/admin-setup.sql`](database/admin-setup.sql) — ganti email contoh
+  dengan email akun yang sudah terdaftar, lalu jalankan:
   ```sql
-  update public.profiles set role = 'admin'
-  where id = (select id from auth.users where email = 'email-admin@contoh.com');
+  insert into public.profiles (id, role, full_name)
+  select
+    u.id,
+    'admin',
+    coalesce(
+      nullif(u.raw_user_meta_data->>'full_name', ''),
+      nullif(u.raw_user_meta_data->>'name', ''),
+      split_part(u.email, '@', 1)
+    )
+  from auth.users u
+  where lower(u.email) = lower('email-admin@contoh.com')
+  on conflict (id) do update
+  set role = 'admin';
   ```
-  Setelah itu admin bisa menaikkan pengguna lain lewat panel.
+  Query verifikasinya ada di file tersebut. Setelah itu logout lalu login ulang;
+  admin bisa menaikkan pengguna lain lewat panel `/admin`.
 
 **Tamu** (tanpa akun)
 - Registrasi di `/tamu/:kodeTamu` — halaman hanya menampilkan **nama acara**

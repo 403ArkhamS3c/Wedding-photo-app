@@ -156,7 +156,8 @@ create index if not exists photo_faces_photo_id_idx
 --   anon       = tanpa login (kunci anon, tanpa JWT)
 --   pemilik    = dummy.pemilik@example.com   (pemilik_acara)
 --   fotografer = dummy.fotografer@example.com
---   admin      = user role admin (dibuat sementara saat probe)
+--   admin      = user dengan profiles.role = 'admin' (panel /admin memakai
+--                backend service_role yang memverifikasi peran ini)
 --   service    = service_role (melewati RLS)
 --
 --   Tabel               | SELECT                        | INSERT | UPDATE | DELETE
@@ -178,8 +179,10 @@ create index if not exists photo_faces_photo_id_idx
 --     * Tidak ada policy INSERT untuk events/guests/photos/photo_matches/
 --       photo_faces — pembuatan data lewat backend Node (service_role),
 --       termasuk pilihan foto tamu (POST /api/gallery/claim).
---     * admin TIDAK punya hak baca khusus atas events (0 baris), berbeda dari
---       uraian dokumen ("admin hanya baca").
+--     * Admin tidak punya policy RLS khusus: akses langsung klien dengan JWT
+--       admin tetap melihat 0 baris events. Panel admin membaca/menghapus data
+--       lewat backend service_role yang memverifikasi profiles.role = 'admin'
+--       (requireAdmin), jadi tidak perlu policy/grant admin baru di database.
 --     * DELETE pada guests berlaku untuk anon — dipakai fitur "Hapus Data Saya"
 --       di halaman galeri tamu. [trade-off keamanan]
 
