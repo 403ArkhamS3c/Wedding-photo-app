@@ -3,6 +3,7 @@ import Landing from './pages/Landing';
 import Login from './pages/Login';
 import PemilikDashboard from './pages/PemilikDashboard';
 import FotograferDashboard from './pages/FotograferDashboard';
+import AdminDashboard from './pages/AdminDashboard';
 import RegistrasiTamu from './pages/RegistrasiTamu';
 import GaleriTamu from './pages/GaleriTamu';
 import LupaPassword from './pages/LupaPassword';
@@ -17,12 +18,11 @@ function App() {
           {/* Landing page (pintu masuk) — halaman login pindah ke /login */}
           <Route path="/" element={<Landing />} />
           <Route path="/login" element={<Login />} />
-          {/* Dashboard dijaga sesi + peran (admin ikut melihat dashboard pemilik
-              karena aplikasi tidak punya halaman /admin) */}
+          {/* Dashboard dijaga sesi + peran */}
           <Route
             path="/pemilik"
             element={
-              <RequireRole roles={['pemilik_acara', 'admin']}>
+              <RequireRole roles={['pemilik_acara']}>
                 <PemilikDashboard />
               </RequireRole>
             }
@@ -32,6 +32,14 @@ function App() {
             element={
               <RequireRole roles={['fotografer']}>
                 <FotograferDashboard />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="/admin"
+            element={
+              <RequireRole roles={['admin']}>
+                <AdminDashboard />
               </RequireRole>
             }
           />

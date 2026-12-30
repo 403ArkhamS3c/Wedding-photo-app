@@ -108,7 +108,8 @@ export default function Login() {
           localStorage.setItem('user', JSON.stringify({ ...session.user, role: profile.role }));
           show('Berhasil masuk dengan Google!');
           if (profile.role === 'fotografer') navigate('/fotografer');
-          else navigate('/pemilik'); // pemilik_acara & admin (belum ada halaman /admin)
+          else if (profile.role === 'admin') navigate('/admin');
+          else navigate('/pemilik');
         } catch (err) {
           if (active) setErrorMsg(err.message || 'Gagal menyiapkan profil.');
         }
@@ -228,7 +229,8 @@ export default function Login() {
         localStorage.setItem('user', JSON.stringify({ ...authData.user, role: profile.role }));
 
         if (profile.role === 'fotografer') navigate('/fotografer');
-        else navigate('/pemilik'); // pemilik_acara & admin (belum ada halaman /admin)
+        else if (profile.role === 'admin') navigate('/admin');
+        else navigate('/pemilik');
       }
     } catch (err) {
       const raw = err.message || 'Terjadi kesalahan';

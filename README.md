@@ -38,12 +38,30 @@ tersedia sebagai jalur utama dan cadangan. Lihat
 - Membuat acara, mendapatkan **kode tamu** & **kode fotografer**
 - Melihat statistik: jumlah tamu, jumlah foto, foto yang sudah diproses
 - Melihat daftar foto hasil unggahan fotografer
+- **Menghapus satu foto** (ikon tempat sampah + konfirmasi) — file di Storage
+  (foto utuh + thumbnail), baris `photos`, maupun data pencocokan/embedding
+  fotonya ikut terhapus permanen; hanya pemilik acara yang boleh
 
 **Fotografer** (`/fotografer`)
 - Bergabung ke acara memakai kode fotografer
 - Mengunggah hingga 50 foto sekaligus — deteksi kotak wajah jalan di browser
   lewat **Web Worker** (antarmuka tetap responsif saat unggah),
   backend membuat thumbnail crop-nya
+
+**Admin** (`/admin`)
+- Ringkasan statistik: acara, pengguna per peran, tamu, foto, foto diproses,
+  hasil cocok, embedding foto
+- Kelola **acara**: cari, lihat kode & jumlah isi, hapus acara siapa pun
+  (Storage + data turunan ikut terhapus)
+- Kelola **pengguna**: cari, ubah peran (`pemilik_acara` / `fotografer` /
+  `admin`); admin tidak bisa menurunkan perannya sendiri; tidak ada hapus pengguna
+- Akun admin tidak bisa didaftarkan dari halaman login. Admin pertama dibuat
+  manual sekali di SQL Editor Supabase:
+  ```sql
+  update public.profiles set role = 'admin'
+  where id = (select id from auth.users where email = 'email-admin@contoh.com');
+  ```
+  Setelah itu admin bisa menaikkan pengguna lain lewat panel.
 
 **Tamu** (tanpa akun)
 - Registrasi di `/tamu/:kodeTamu` — halaman hanya menampilkan **nama acara**
@@ -439,9 +457,10 @@ Catatan:
 | `/login` | Login | tab pemilik / fotografer, link lupa password; bisa diakses dengan `?role=fotografer` |
 | `/lupa-password` | LupaPassword | kirim tautan reset (pesan generik) |
 | `/reset-password` | ResetPassword | form sandi baru, 8+ karakter & harus sama |
-| `/pemilik` | PemilikDashboard | dashboard pemilik acara — dijaga sesi + peran |
-| `/fotografer` | FotograferDashboard | gabung acara + unggah foto — dijaga sesi + peran |
-| `/tamu/:guestCode` | RegistrasiTamu | registrasi tamu — preview foto acara + selfie/foto fleksibel |
+| `/pemilik` | PemilikDashboard | dashboard pemilik acara — dijaga sesi + peran (`pemilik_acara`) |
+| `/fotografer` | FotograferDashboard | gabung acara + unggah foto — dijaga sesi + peran (`fotografer`) |
+| `/admin` | AdminDashboard | statistik, kelola acara & pengguna — dijaga sesi + peran (`admin`) |
+| `/tamu/:guestCode` | RegistrasiTamu | registrasi tamu — selfie/foto fleksibel + opsi foto cocok setelah pencocokan |
 | `/gallery?token=...` | GaleriTamu | galeri privat tamu (pilih & lihat foto) |
 
 ## Endpoint
@@ -462,8 +481,14 @@ Supabase; tanpa token → `401`. Endpoint bertanda **token galeri** menerima
 | GET | `/api/guests/event-preview` | info acara untuk halaman registrasi (query `code`) — publik: nama acara + `has_photos` (tanpa URL foto; foto baru tampil setelah pencocokan wajah) |
 | POST | `/api/guests/register` | registrasi tamu (multipart: `selfie` opsional + `photo` maks 5) — publik, divalidasi `guest_code`; minimal satu berkas wajib; pada mode lokal selfie diekstrak menjadi embedding lalu dicocokkan ke embedding wajah foto acara; respons menyertakan `matched_photos` (foto yang cocok untuk ditampilkan langsung di halaman pendaftaran); foto tamu masuk galeri dengan `uploaded_by = NULL` (tidak pernah menimpa foto lama) |
 | POST | `/api/photos/upload` | unggah foto (multipart: `photos` maks. 50 file + `faces` JSON koordinat cadangan) — **JWT wajib**; tiap foto disimpan & dicatat satu per satu sebelum balasan sukses; pada mode lokal thumbnail, embedding, dan pencocokan otomatis berjalan di latar belakang |
+| DELETE | `/api/photos/:id` | hapus satu foto (Storage + baris + thumbnail/embedding/match ikut terhapus) — **JWT wajib** + wajib pemilik acara (admin ditolak) |
 | POST | `/api/gallery/claim` | tamu memilih foto masuk galerinya — **token galeri** |
 | DELETE | `/api/gallery/claim` | tamu mengeluarkan foto dari galerinya — **token galeri** |
+| GET | `/api/admin/overview` | ringkasan statistik situs — **JWT admin** |
+| GET | `/api/admin/events` | daftar semua acara + pemilik & jumlah isi (`?search=`) — **JWT admin** |
+| DELETE | `/api/admin/events/:id` | hapus acara siapa pun (Storage + cascade) — **JWT admin** |
+| GET | `/api/admin/users` | daftar pengguna + peran (`?search=`) — **JWT admin** |
+| PATCH | `/api/admin/users/:id/role` | ubah peran pengguna — **JWT admin** (admin tidak bisa menurunkan diri sendiri) |
 
 **Face-service (`localhost:8000`, mode lokal)**
 
@@ -515,6 +540,7 @@ Membuat akun dummy baru:
   sama sekali** — hanya backend (service_role) yang bisa membaca/menulis;
   frontend tidak pernah menerima atau mengirim vektor. Face-service berjalan
   di mesin lokal, jadi embedding tidak pernah melewati layanan pihak ketiga.
-Belum / disimulasikan: halaman Admin (W-06), endpoint
-`GET /public/events/:guestCode`, guard peran (TC-04), validasi tipe/ukuran
-file di backend, kalibrasi ambang `MATCH_THRESHOLD` dengan foto uji.
+Belum / disimulasikan: endpoint `GET /public/events/:guestCode`, validasi
+tipe/ukuran file di backend, kalibrasi ambang `MATCH_THRESHOLD` dengan foto uji.
+Endpoint admin memakai service_role dengan verifikasi peran dari `profiles`
+(tanpa policy RLS admin khusus); akses langsung klien ke tabel tetap dibatasi RLS.

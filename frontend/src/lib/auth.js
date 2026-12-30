@@ -15,9 +15,11 @@ import { supabase } from './supabase';
 
 const VALID_ROLES = ['pemilik_acara', 'fotografer', 'admin'];
 
-/** Halaman tujuan per peran (aplikasi tidak punya halaman /admin). */
+/** Halaman tujuan per peran. */
 export function homeFor(role) {
-  return role === 'fotografer' ? '/fotografer' : '/pemilik';
+  if (role === 'fotografer') return '/fotografer';
+  if (role === 'admin') return '/admin';
+  return '/pemilik';
 }
 
 /**

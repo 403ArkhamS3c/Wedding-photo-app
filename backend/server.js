@@ -47,6 +47,20 @@ const supabase = createClient(
     process.env.SUPABASE_SERVICE_ROLE_KEY
 );
 
+// Wajib admin — dipasang SETELAH requireAuth; peran dibaca dari tabel
+// profiles (bukan metadata yang bisa diubah pengguna).
+async function requireAdmin(req, res, next) {
+    const { data: profile, error } = await supabase
+        .from('profiles')
+        .select('role')
+        .eq('id', req.user.id)
+        .maybeSingle();
+    if (error || profile?.role !== 'admin') {
+        return res.status(403).json({ error: 'Akses khusus admin.' });
+    }
+    next();
+}
+
 // ==========================================
 // FACE-SERVICE (DeepFace) — MODE LOKAL
 // ==========================================
@@ -168,6 +182,21 @@ app.post('/api/events/join', requireAuth, async (req, res) => {
 // Tidak ada policy DELETE di tabel events (RLS), jadi penghapusan lewat
 // backend dengan service_role. Wajib JWT pemilik: baris events harus
 // dimiliki oleh pengguna yang JWT-nya valid.
+// Bersihkan seluruh file milik acara di Storage (best effort).
+// Prefix folder di kedua bucket = id acara.
+async function removeEventStorage(eventId) {
+    for (const bucket of ['event-photos', 'guest-selfies']) {
+        try {
+            const { data: files } = await supabase.storage.from(bucket).list(eventId);
+            if (files && files.length > 0) {
+                await supabase.storage.from(bucket).remove(files.map((f) => `${eventId}/${f.name}`));
+            }
+        } catch (err) {
+            console.error(`Gagal membersihkan bucket ${bucket}:`, err.message);
+        }
+    }
+}
+
 app.delete('/api/events/:id', async (req, res) => {
     const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
     if (!token) return res.status(401).json({ error: 'Token wajib dikirim' });
@@ -188,17 +217,7 @@ app.delete('/api/events/:id', async (req, res) => {
         return res.status(403).json({ error: 'Hanya pemilik acara yang bisa menghapus acara ini.' });
     }
 
-    // Bersihkan file di storage (best effort): prefix folder = id acara
-    for (const bucket of ['event-photos', 'guest-selfies']) {
-        try {
-            const { data: files } = await supabase.storage.from(bucket).list(event.id);
-            if (files && files.length > 0) {
-                await supabase.storage.from(bucket).remove(files.map((f) => `${event.id}/${f.name}`));
-            }
-        } catch (err) {
-            console.error(`Gagal membersihkan bucket ${bucket}:`, err.message);
-        }
-    }
+    await removeEventStorage(event.id);
 
     // Tamu, foto, relasi fotografer, dan hasil match ikut terhapus
     // (foreign key on delete cascade) — lihat database/schema.sql
@@ -753,6 +772,53 @@ async function processUploadedPhoto({ photoId, eventId, filePath, file, boxes: b
 }
 
 // ==========================================
+// ENDPOINT: MENGHAPUS SATU FOTO (PEMILIK ACARA)
+// ==========================================
+// Hanya pemilik acara (bukan admin, bukan fotografer lain). File di Storage
+// (foto utuh + thumbnail photo_faces) dihapus lebih dulu (best effort), lalu
+// baris photos; photo_faces, photo_face_embeddings, dan photo_matches ikut
+// terhapus lewat foreign key on delete cascade.
+app.delete('/api/photos/:id', requireAuth, async (req, res) => {
+    const photoId = req.params.id;
+    const { data: photo, error: photoError } = await supabase
+        .from('photos')
+        .select('id, event_id, photo_path')
+        .eq('id', photoId)
+        .single();
+    if (photoError || !photo) return res.status(404).json({ error: 'Foto tidak ditemukan.' });
+
+    const { data: event, error: eventError } = await supabase
+        .from('events')
+        .select('id, owner_id')
+        .eq('id', photo.event_id)
+        .single();
+    if (eventError || !event) return res.status(404).json({ error: 'Acara foto tidak ditemukan.' });
+    if (event.owner_id !== req.user.id) {
+        return res.status(403).json({ error: 'Hanya pemilik acara yang bisa menghapus foto ini.' });
+    }
+
+    // Kumpulkan semua berkas milik foto ini (foto utuh + thumbnail wajah)
+    const paths = [];
+    if (photo.photo_path) paths.push(photo.photo_path);
+    const { data: faces } = await supabase
+        .from('photo_faces')
+        .select('image_path')
+        .eq('photo_id', photo.id);
+    for (const f of faces || []) {
+        if (f.image_path && !paths.includes(f.image_path)) paths.push(f.image_path);
+    }
+    if (paths.length > 0) {
+        const { error: storageErr } = await supabase.storage.from('event-photos').remove(paths);
+        if (storageErr) console.warn('Gagal menghapus sebagian berkas foto di Storage:', storageErr.message);
+    }
+
+    const { error: deleteError } = await supabase.from('photos').delete().eq('id', photo.id);
+    if (deleteError) return res.status(500).json({ error: deleteError.message });
+
+    res.json({ message: 'Foto berhasil dihapus.' });
+});
+
+// ==========================================
 // ENDPOINT: TAMU MEMILIH / MENGELUARKAN FOTO
 // ==========================================
 // Pemilihan foto tetap sepenuhnya di tangan tamu: tamu mengklik crop
@@ -862,6 +928,215 @@ app.post('/api/profiles/ensure', async (req, res) => {
         .single();
     if (error) return res.status(500).json({ error: error.message });
     res.json({ message: 'Profil dibuat', data });
+});
+
+// ==========================================
+// ENDPOINT ADMIN (khusus peran admin di profiles)
+// ==========================================
+const ADMIN_ROLES = ['pemilik_acara', 'fotografer', 'admin'];
+
+// Ambil seluruh pengguna Auth (dengan paginasi) untuk panel admin.
+async function listAllAuthUsers() {
+    const perPage = 1000;
+    const all = [];
+    for (let page = 1; page <= 20; page++) {
+        const { data, error } = await supabase.auth.admin.listUsers({ page, perPage });
+        if (error) throw error;
+        const users = data?.users || [];
+        all.push(...users);
+        if (users.length < perPage) break;
+    }
+    return all;
+}
+
+// Ringkasan statistik situs
+app.get('/api/admin/overview', requireAuth, requireAdmin, async (req, res) => {
+    try {
+        const countOf = async (table, apply) => {
+            let q = supabase.from(table).select('*', { count: 'exact', head: true });
+            if (apply) q = apply(q);
+            const { count, error } = await q;
+            return error ? null : (count || 0);
+        };
+        const [users, profiles, events, guests, photos, processed, matches, embeddings] = await Promise.all([
+            listAllAuthUsers(),
+            supabase.from('profiles').select('role'),
+            countOf('events'),
+            countOf('guests'),
+            countOf('photos'),
+            countOf('photos', (q) => q.eq('processed', true)),
+            countOf('photo_matches'),
+            countOf('photo_face_embeddings'),
+        ]);
+        const roleCount = { admin: 0, fotografer: 0, pemilik_acara: 0 };
+        for (const p of profiles.data || []) {
+            if (roleCount[p.role] !== undefined) roleCount[p.role] += 1;
+        }
+        res.json({
+            users: users.length,
+            roles: roleCount,
+            events,
+            guests,
+            photos,
+            processed,
+            matches,
+            embeddings,
+        });
+    } catch (err) {
+        console.error('Admin overview gagal:', err.message);
+        res.status(500).json({ error: 'Gagal memuat ringkasan.' });
+    }
+});
+
+// Daftar seluruh acara + pemilik + jumlah data
+app.get('/api/admin/events', requireAuth, requireAdmin, async (req, res) => {
+    try {
+        const search = String(req.query.search || '').trim().toLowerCase();
+        const [{ data: events, error: evErr }, { data: profiles }, users] = await Promise.all([
+            supabase
+                .from('events')
+                .select('id, name, event_date, guest_code, photographer_code, owner_id, created_at')
+                .order('created_at', { ascending: false }),
+            supabase.from('profiles').select('id, full_name, role'),
+            listAllAuthUsers(),
+        ]);
+        if (evErr) throw evErr;
+
+        const profileById = new Map((profiles || []).map((p) => [p.id, p]));
+        const emailById = new Map(users.map((u) => [u.id, u.email || '']));
+
+        const list = await Promise.all((events || []).map(async (ev) => {
+            const [photoCount, guestCount, matchCount] = await Promise.all([
+                supabase.from('photos').select('*', { count: 'exact', head: true }).eq('event_id', ev.id).then((r) => r.count || 0),
+                supabase.from('guests').select('*', { count: 'exact', head: true }).eq('event_id', ev.id).then((r) => r.count || 0),
+                supabase.from('photo_matches')
+                    .select('photo_id, photos!inner(event_id)', { count: 'exact', head: true })
+                    .eq('photos.event_id', ev.id)
+                    .then((r) => (r.error ? 0 : (r.count || 0))),
+            ]);
+            const owner = profileById.get(ev.owner_id);
+            return {
+                ...ev,
+                owner_email: emailById.get(ev.owner_id) || '',
+                owner_name: owner?.full_name || '',
+                photo_count: photoCount,
+                guest_count: guestCount,
+                match_count: matchCount,
+            };
+        }));
+
+        const filtered = search
+            ? list.filter((ev) => [
+                ev.name, ev.guest_code, ev.photographer_code, ev.owner_email, ev.owner_name,
+            ].some((v) => String(v || '').toLowerCase().includes(search)))
+            : list;
+
+        res.json({ events: filtered });
+    } catch (err) {
+        console.error('Admin events gagal:', err.message);
+        res.status(500).json({ error: 'Gagal memuat daftar acara.' });
+    }
+});
+
+// Admin menghapus acara siapa pun (Storage + cascade)
+app.delete('/api/admin/events/:id', requireAuth, requireAdmin, async (req, res) => {
+    const { data: event, error } = await supabase
+        .from('events')
+        .select('id, name')
+        .eq('id', req.params.id)
+        .single();
+    if (error || !event) return res.status(404).json({ error: 'Acara tidak ditemukan.' });
+
+    await removeEventStorage(event.id);
+    const { error: delErr } = await supabase.from('events').delete().eq('id', event.id);
+    if (delErr) return res.status(500).json({ error: delErr.message });
+
+    res.json({ message: `Acara "${event.name}" beserta seluruh datanya dihapus.` });
+});
+
+// Daftar seluruh pengguna + peran
+app.get('/api/admin/users', requireAuth, requireAdmin, async (req, res) => {
+    try {
+        const search = String(req.query.search || '').trim().toLowerCase();
+        const [users, { data: profiles }] = await Promise.all([
+            listAllAuthUsers(),
+            supabase.from('profiles').select('id, role, full_name'),
+        ]);
+        const profileById = new Map((profiles || []).map((p) => [p.id, p]));
+        const list = users.map((u) => {
+            const profile = profileById.get(u.id);
+            const meta = u.user_metadata || {};
+            return {
+                id: u.id,
+                email: u.email || '',
+                full_name: profile?.full_name || meta.full_name || meta.name || '',
+                role: profile?.role || meta.role || null,
+                created_at: u.created_at,
+                last_sign_in_at: u.last_sign_in_at,
+            };
+        }).filter((u) => (
+            !search || [u.email, u.full_name].some((v) => String(v || '').toLowerCase().includes(search))
+        ));
+        res.json({ users: list });
+    } catch (err) {
+        console.error('Admin users gagal:', err.message);
+        res.status(500).json({ error: 'Gagal memuat daftar pengguna.' });
+    }
+});
+
+// Ubah peran pengguna (pemilik_acara / fotografer / admin)
+app.patch('/api/admin/users/:id/role', requireAuth, requireAdmin, async (req, res) => {
+    const targetId = req.params.id;
+    const role = req.body?.role;
+    if (!ADMIN_ROLES.includes(role)) {
+        return res.status(400).json({ error: 'Peran tidak valid.' });
+    }
+    if (targetId === req.user.id && role !== 'admin') {
+        return res.status(400).json({ error: 'Tidak bisa menurunkan peran admin Anda sendiri.' });
+    }
+
+    const { data: targetData, error: targetErr } = await supabase.auth.admin.getUserById(targetId);
+    const target = targetData?.user;
+    if (targetErr || !target) return res.status(404).json({ error: 'Pengguna tidak ditemukan.' });
+
+    const { data: existing, error: profErr } = await supabase
+        .from('profiles')
+        .select('id, role, full_name')
+        .eq('id', targetId)
+        .maybeSingle();
+    if (profErr) return res.status(500).json({ error: profErr.message });
+
+    let updated;
+    if (existing) {
+        const { data, error } = await supabase
+            .from('profiles')
+            .update({ role })
+            .eq('id', targetId)
+            .select('id, role, full_name')
+            .single();
+        if (error) return res.status(500).json({ error: error.message });
+        updated = data;
+    } else {
+        const meta = target.user_metadata || {};
+        const { data, error } = await supabase
+            .from('profiles')
+            .insert([{ id: targetId, role, full_name: meta.full_name || meta.name || null }])
+            .select('id, role, full_name')
+            .single();
+        if (error) return res.status(500).json({ error: error.message });
+        updated = data;
+    }
+
+    // Samakan metadata Auth agar cadangan peran di klien tidak basi (best effort)
+    try {
+        await supabase.auth.admin.updateUserById(targetId, {
+            user_metadata: { ...(target.user_metadata || {}), role },
+        });
+    } catch (err) {
+        console.warn('Gagal memperbarui metadata peran:', err.message);
+    }
+
+    res.json({ message: `Peran diubah menjadi ${role}.`, data: updated });
 });
 
 // ==========================================

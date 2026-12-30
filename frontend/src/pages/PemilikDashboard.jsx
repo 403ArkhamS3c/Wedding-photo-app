@@ -30,9 +30,11 @@ export default function PemilikDashboard() {
   const pendingDetailRefresh = useRef(false);
   const requestedDetailEvent = useRef(null);
 
-  // Konfirmasi: keluar & hapus acara
+  // Konfirmasi: keluar, hapus acara & hapus foto
   const [showLogout, setShowLogout] = useState(false);
   const [showDelete, setShowDelete] = useState(false);
+  const [photoToDelete, setPhotoToDelete] = useState(null);
+  const [deletingPhoto, setDeletingPhoto] = useState(false);
   const qrCanvasRef = useRef(null);
 
   // Form Buat Acara Baru
@@ -220,6 +222,33 @@ export default function PemilikDashboard() {
           ? 'Backend tidak terhubung. Jalankan dulu backend: cd backend && npm run dev.'
           : 'Gagal menghapus acara: ' + err.message
       );
+    }
+  };
+
+  // Hapus satu foto milik acara terpilih (foto + thumbnail + embedding)
+  const handleDeletePhoto = async () => {
+    if (!photoToDelete || !selectedEvent || deletingPhoto) return;
+    setDeletingPhoto(true);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const response = await fetch(`${API_URL}/photos/${photoToDelete.id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${session?.access_token || ''}` },
+      });
+      const result = await response.json().catch(() => ({}));
+      if (response.ok) {
+        show(result.message || 'Foto berhasil dihapus.');
+        setPhotos((prev) => prev.filter((p) => p.id !== photoToDelete.id));
+        setStats((prev) => ({ ...prev, photos: Math.max(0, prev.photos - 1) }));
+        setPhotoToDelete(null);
+        fetchEventDetails(selectedEvent.id);
+      } else {
+        show(result.error || 'Gagal menghapus foto.');
+      }
+    } catch (err) {
+      show('Kesalahan koneksi server: ' + err.message);
+    } finally {
+      setDeletingPhoto(false);
     }
   };
 
@@ -514,14 +543,31 @@ export default function PemilikDashboard() {
                           >
                             <Download size={16} />
                           </a>
+                          <button
+                            type="button"
+                            onClick={() => setPhotoToDelete(photo)}
+                            aria-label="Hapus foto"
+                            className="w-10 h-10 grid place-items-center bg-card text-err rounded-full border-2 border-ink"
+                          >
+                            <Trash2 size={16} />
+                          </button>
                         </div>
                       </div>
-                      {/* Aksi layar sentuh: tombol unduh selalu terlihat */}
-                      <div className="flex justify-center mt-2 sm:hidden">
+                      {/* Aksi layar sentuh: tombol selalu terlihat */}
+                      <div className="flex justify-center gap-2 mt-2 sm:hidden">
                         <a href={photo.url} download target="_blank" rel="noreferrer" className="sk-btn-ghost">
                           <Download size={14} />
                           <span>Unduh</span>
                         </a>
+                        <button
+                          type="button"
+                          onClick={() => setPhotoToDelete(photo)}
+                          aria-label="Hapus foto"
+                          className="sk-btn-ghost sk-btn-danger"
+                        >
+                          <Trash2 size={14} />
+                          <span>Hapus</span>
+                        </button>
                       </div>
                     </div>
                   ))}
@@ -637,6 +683,17 @@ export default function PemilikDashboard() {
         danger
         onConfirm={handleDeleteEvent}
         onCancel={() => setShowDelete(false)}
+      />
+
+      {/* Konfirmasi Hapus Foto */}
+      <ConfirmDialog
+        open={!!photoToDelete}
+        title="Hapus foto ini?"
+        message="Foto beserta thumbnail dan data pencocokan wajahnya akan dihapus permanen dari acara ini. Tindakan ini tidak bisa dibatalkan."
+        confirmLabel={deletingPhoto ? 'Menghapus...' : 'Ya, Hapus'}
+        danger
+        onConfirm={handleDeletePhoto}
+        onCancel={() => { if (!deletingPhoto) setPhotoToDelete(null); }}
       />
 
       <Toast ref={toastRef} />
