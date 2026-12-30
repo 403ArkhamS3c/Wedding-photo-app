@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Camera, Upload, CheckCircle2, ShieldCheck, X } from 'lucide-react';
+import { Camera, Upload, CheckCircle2, ShieldCheck, Check, X } from 'lucide-react';
 import { useToast, readSakugaValue } from '../lib/controls';
 import Toast from '../components/Toast';
 import Field from '../components/Field';
@@ -38,6 +38,9 @@ export default function RegistrasiTamu() {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [successData, setSuccessData] = useState(null);
+  // Opsi foto hasil pencocokan: ID yang dipilih tamu + foto yang sedang diproses
+  const [selectedMatchedIds, setSelectedMatchedIds] = useState([]);
+  const [matchedBusyId, setMatchedBusyId] = useState(null);
 
   const nameRef = useRef(null);
   const submitRef = useRef(null);
@@ -242,6 +245,8 @@ export default function RegistrasiTamu() {
       const result = await response.json();
 
       if (response.ok) {
+        const matched = Array.isArray(result.matched_photos) ? result.matched_photos : [];
+        setSelectedMatchedIds(matched.map((p) => p.id));
         setSuccessData(result);
         show(result.photos_added > 0 ? 'Pendaftaran berhasil! Foto Anda masuk galeri.' : 'Pendaftaran berhasil! Selamat datang.');
       } else {
@@ -251,6 +256,33 @@ export default function RegistrasiTamu() {
       setErrorMsg('Kesalahan koneksi server: ' + err.message);
     } finally {
       setLoading(false);
+    }
+  };
+
+  // Pilih / batalkan foto hasil pencocokan di galeri tamu (pakai token galeri)
+  const toggleMatchedPhoto = async (photoId) => {
+    if (!successData?.access_token || matchedBusyId) return;
+    const wasSelected = selectedMatchedIds.includes(photoId);
+    setMatchedBusyId(photoId);
+    try {
+      const response = await fetch(`${API_URL}/gallery/claim`, {
+        method: wasSelected ? 'DELETE' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: successData.access_token, photo_id: photoId }),
+      });
+      const result = await response.json().catch(() => ({}));
+      // 404 saat membatalkan = foto memang sudah tidak ada di galeri
+      if (!response.ok && !(wasSelected && response.status === 404)) {
+        show(result.error || 'Gagal memperbarui pilihan foto.');
+        return;
+      }
+      setSelectedMatchedIds((prev) => (
+        wasSelected ? prev.filter((id) => id !== photoId) : [...prev, photoId]
+      ));
+    } catch (err) {
+      show('Kesalahan koneksi server: ' + err.message);
+    } finally {
+      setMatchedBusyId(null);
     }
   };
 
@@ -280,34 +312,61 @@ export default function RegistrasiTamu() {
             )}
           </div>
 
-          {/* Foto yang cocok dengan wajah tamu — hanya tampil bila ada */}
+          {/* Opsi foto yang cocok dengan wajah tamu — hanya tampil bila ada */}
           {matchedPhotos.length > 0 && (
             <div className="text-left space-y-2">
-              <div className="sk-field-label">
-                Foto Anda yang cocok ({matchedPhotos.length})
+              <div className="flex items-center justify-between gap-2">
+                <div className="sk-field-label">
+                  Foto Anda yang cocok ({matchedPhotos.length})
+                </div>
+                <span className="text-xs font-bold text-dim">
+                  {selectedMatchedIds.length} dipilih
+                </span>
               </div>
               <div className="grid grid-cols-3 gap-2">
-                {matchedPhotos.map((photo) => (
-                  <a
-                    key={photo.id}
-                    href={photo.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    title="Buka foto"
-                    className="block"
-                  >
-                    <img
-                      src={photo.url}
-                      alt="Foto Anda"
-                      loading="lazy"
-                      decoding="async"
-                      className="aspect-square w-full object-cover rounded-md border border-line"
-                    />
-                  </a>
-                ))}
+                {matchedPhotos.map((photo) => {
+                  const isSelected = selectedMatchedIds.includes(photo.id);
+                  const isBusy = matchedBusyId === photo.id;
+                  return (
+                    <div key={photo.id} className="relative">
+                      <a
+                        href={photo.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        title="Buka foto"
+                        className="block"
+                      >
+                        <img
+                          src={photo.url}
+                          alt={isSelected ? 'Foto Anda terpilih' : 'Foto Anda tidak dipilih'}
+                          loading="lazy"
+                          decoding="async"
+                          className={`aspect-square w-full object-cover rounded-md border ${
+                            isSelected ? 'border-acc' : 'border-line opacity-40'
+                          }`}
+                        />
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => toggleMatchedPhoto(photo.id)}
+                        disabled={isBusy}
+                        aria-pressed={isSelected}
+                        aria-label={isSelected ? 'Batalkan pilihan foto' : 'Pilih foto'}
+                        title={isSelected ? 'Batalkan pilihan' : 'Pilih foto'}
+                        className={`absolute top-1 right-1 w-6 h-6 grid place-items-center rounded-full border text-xs disabled:opacity-60 ${
+                          isSelected
+                            ? 'bg-acc text-white border-acc'
+                            : 'bg-card text-dim border-line'
+                        }`}
+                      >
+                        {isBusy ? '…' : isSelected ? <Check size={13} strokeWidth={3} /> : null}
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
               <p className="text-xs text-dim font-medium">
-                Foto dari fotografer yang cocok dengan wajah Anda.
+                Centang foto yang ingin disimpan di galeri Anda.
               </p>
             </div>
           )}

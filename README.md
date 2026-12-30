@@ -54,9 +54,10 @@ tersedia sebagai jalur utama dan cadangan. Lihat
   - fotografer **belum** mengunggah foto → **selfie jadi opsional** dan tamu
     **wajib mengunggah minimal satu foto** — selfie pun dihitung dan
     dijadikan foto acara pertama
-  - setelah daftar dan wajah cocok → foto yang cocok tampil di layar
-    "Pendaftaran Berhasil" (`matched_photos`), galeri lengkap di tautan
-    bertoken
+  - setelah daftar dan wajah cocok → foto yang cocok tampil sebagai opsi
+    yang bisa dipilih/dibatalkan (tersimpan ke galeri lewat
+    `/api/gallery/claim`) di layar "Pendaftaran Berhasil"; bila tidak
+    cocok/belum terkonfirmasi, opsi tidak muncul sama sekali
 - **Foto tamu masuk galeri acara tanpa pernah menimpa foto yang sudah ada**:
   nama berkas selalu unik (`guest_<waktu>_<acak>_…`), backend tidak pernah
   memanggil hapus/overwrite, dan `uploaded_by = NULL` menandai foto milik
